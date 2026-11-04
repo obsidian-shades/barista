@@ -259,7 +259,7 @@ pub struct Material { pub basecolor: Option<Map>, pub normal: Option<Map>, pub r
 
 /// What one layer lays on a texel: per channel its value(s) 0..255 and coverage 0..1 (None: the layer leaves it alone).
 #[derive(Default, Clone, Copy)]
-pub struct Texel { pub color: Option<([f32; 3], f32)>, pub rough: Option<(f32, f32)>, pub metal: Option<(f32, f32)>, pub normal: Option<([f32; 3], f32)>, pub height: Option<(f32, f32)> }
+pub struct Texel { pub color: Option<([f32; 3], f32)>, pub emissive: Option<([f32; 3], f32)>, pub rough: Option<(f32, f32)>, pub metal: Option<(f32, f32)>, pub normal: Option<([f32; 3], f32)>, pub height: Option<(f32, f32)>, pub user: Option<(f32, f32)>, pub opacity: Option<(f32, f32)> }
 
 /// A fill layer's material at texel (x, y) of an n² texture, owned by triangle t at point p (`bakeFill` in paint.ts).
 pub fn fill_at(f: &Fill, m: &Material, mesh: &Mesh, t: usize, p: V3, x: usize, y: usize, n: usize, span: f32) -> Texel {

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import {
   clearRecent, clearSeams, clearSelection, cutSelection, deselectPaint, displayChoices, fillPaintSelection, flipSel, growPaintSelection, pickRefImage, setRefImage, invertPaintSelection, invertSelection,
   loadShape, openExport, openProject, openRecent, saveProject, selectAllPaint, setAskOnOpen, setDisplay, setTriangulate, pinSelected, unwrapSelected, pickFile, pickReplaceModel, redo, repack, rotateSel, selectAll, selectEdgeLoop, selectLinked,
-  stitchSelection, undo, undoPaint, redoPaint, undoRig, redoRig, unwrap, useApp, viewOp, pointer,
+  stitchSelection, undo, undoPaint, redoPaint, undoRig, redoRig, unwrap, useApp, viewOp, pointer, openAbout,
 } from '../store';
 import { EXPORT_TARGETS, targetTitle } from '../exporting';
 import { Icon, Mark } from '../ui/Icon';
@@ -23,7 +23,7 @@ const Item = ({ onSelect, kbd, meta, disabled, title, children }: { onSelect: ()
 );
 const Sep = () => <M.Separator className="msep" />;
 /** When a recent file was opened, short: "now", "5 min", "3 h", "2 d". */
-function ago(t: number) {
+export function ago(t: number) {
   const m = Math.round((Date.now() - t) / 60000);
   return m < 1 ? 'now' : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
 }
@@ -79,6 +79,7 @@ export function MenuBar() {
                 <Item onSelect={() => openExport()} kbd="Ctrl+Shift+E" title="The export dialog: textures or a model, with every setting">Export…</Item>
                 <Sep />
                 <Item onSelect={() => openExport({ kind: 'model', model: 'fbx' })} disabled={!has} title="One binary FBX, one material per texture set, UVs and the file's own normals: what Blender and Substance Painter read">Model › FBX (one file)…</Item>
+                <Item onSelect={() => openExport({ kind: 'model', model: 'glb' })} disabled={!has} title="One glTF binary (.glb) in metres: every part in scope, a material per texture set, UVs, normals and the rig; triangles only">Model › glTF (.glb)…</Item>
                 <Item onSelect={() => openExport({ kind: 'model', model: 'obj' })} disabled={!has} title="A ZIP with one OBJ per part, each naming its material; OBJ has no materials or unit (metres)">Model › OBJ per part (ZIP)…</Item>
                 <Sep />
                 {EXPORT_TARGETS.map((t) => <Item key={t.id} onSelect={() => openExport({ kind: 'textures', target: t.id })} disabled={!has} meta={size} title={targetTitle(t.id)}>Textures › {t.label}…</Item>)}
@@ -177,6 +178,9 @@ export function MenuBar() {
           <Sep />
           <Item onSelect={pickRefImage}>Reference image…</Item>
           <Item onSelect={() => setRefImage(null)} disabled={!hasRef}>Close reference</Item>
+        </Menu>
+        <Menu label="Help">
+          <Item onSelect={openAbout}>About Barista…</Item>
         </Menu>
       </M.Root>
     </nav>

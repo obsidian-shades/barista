@@ -3,7 +3,8 @@
 // default). Look and light are real settings: Export › Blender ready › Showcase scene writes them into a packed .blend.
 import type { ReactNode } from 'react';
 import { posed as isPosed } from '../rig';
-import { recordShow, setShow, showWorkspace, toggleShowPlay, useApp } from '../store';
+import { openRecent, recordShow, setShow, showWorkspace, toggleShowPlay, useApp } from '../store';
+import { ago } from '../shell/MenuBar';
 import { ColorPick } from '../ui/ColorPick';
 import { cycleOf } from '../views/RenderView';
 import { Panel } from './Dock';
@@ -25,6 +26,26 @@ export function ShowOptionsBar() {
 
 const row = (label: ReactNode, body: ReactNode, title?: string) => <label title={title}><span>{label}</span><span>{body}</span></label>;
 
+/** The projects File › Open Recent keeps, newest first: a click opens one in place of this. */
+function RecentProjects() {
+  const recent = useApp((s) => s.recent).filter((r) => r.path), current = useApp((s) => s.project);
+  return (
+    <Panel title="Recent projects">
+      <div className="recentlist">
+        {recent.length ? recent.map((r) => {
+          const dir = r.path!.split(/[\\/]/).slice(-2, -1)[0] ?? '';
+          return (
+            <button key={r.name} className={r.path === current ? 'on' : ''} onClick={() => void openRecent(r.name)} title={r.path}>
+              <span className="rname">{r.name.replace(/\.barista$/i, '')}</span>
+              <span className="rmeta">{dir} · {ago(r.time)}</span>
+            </button>
+          );
+        }) : <p className="hint">Projects you open or save show here; drop a .barista on the window to open one.</p>}
+      </div>
+    </Panel>
+  );
+}
+
 export function DaVinci() {
   const show = useApp((s) => s.show), posed = useApp((s) => isPosed(s.pose)), rigged = useApp((s) => s.rig.bones.length > 0);
   const slide = (k: 'spin' | 'tween' | 'rimPower' | 'key' | 'bloom' | 'dof' | 'grain' | 'exposure', min: number, max: number, step: number, unit = '') => <>
@@ -33,6 +54,7 @@ export function DaVinci() {
   </>;
   return (
     <aside className="dock">
+      <RecentProjects />
       <Panel title="Showcase" grow>
         <div className="settings">
           <div className="tsec"><span className="caps">Motion</span></div>

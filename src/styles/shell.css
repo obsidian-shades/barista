@@ -195,12 +195,22 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
 .exp-files li .fn { flex: 0 0 160px; font-family: var(--num); color: var(--fg); }
 .exp-files li span:last-child { color: var(--muted); }
 .exp-files .hint { font-size: var(--fs-xs); line-height: 1.4; }
+.exp-files .caps { display: flex; align-items: center; }
+.exp-mapbtns { margin-left: auto; display: flex; gap: 4px; }
+.exp-mapbtns button { min-height: 20px; padding: 0 7px; font-size: var(--fs-xs); }
+.exp-files li.off { opacity: 0.45; }
+.exp-files li input[type="checkbox"] { width: auto; margin: 0; }
 .exp-foot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: var(--chrome); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-m) var(--r-m); }
 .exp-foot .hint { margin-right: auto; font-size: var(--fs-xs); }
 .exp-foot button { min-width: 82px; justify-content: center; background: var(--plate); border: 1px solid var(--plate-line); }
 .exp-foot button:hover:not(:disabled) { background: var(--plate-hi); border-color: var(--edge-hi); }
 .exp-foot button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .exp-foot button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+
+/* ---- Brush Settings (F5) and the options bar's brush chip ---- */
+.brushchip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px 0 4px; border: 1px solid var(--plate-line); background: var(--plate); border-radius: var(--r-s); color: var(--fg); font-size: var(--fs-s); }
+.brushchip:hover { background: var(--plate-hi); border-color: var(--edge-hi); }
+.brushicon { display: block; width: 22px; height: 20px; flex: 0 0 auto; }
 .ask-dialog { width: min(440px, calc(100vw - 48px)); grid-template-rows: auto minmax(0, 1fr) auto; }
 .ask-dialog label.toggle { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); }
 @media (max-width: 720px) { .exp-presets, .exp-grid, .exp-grid.two { grid-template-columns: 1fr 1fr; } }
@@ -221,3 +231,64 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
   background: var(--accent); color: #14161a; font-size: 14px; font-weight: 700; line-height: 18px; text-align: center; }
 .grabcursor b { position: absolute; left: -5px; top: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
   background: var(--raise); border: 1px solid var(--edge-hi); color: var(--fg); font-size: 10px; line-height: 16px; text-align: center; }
+
+/* ---- brush menu (Photoshop's picker: tip, size, search, folder list of strokes) and About ---- */
+.bmenu { position: fixed; z-index: 72; width: 304px; max-width: calc(100vw - 16px); max-height: min(620px, calc(100vh - 56px)); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; overflow: hidden;
+  background: var(--window); border: 1px solid var(--float-line); border-radius: var(--r-m); box-shadow: 0 20px 60px #000b, 0 4px 14px #0008, inset 0 1px 0 #ffffff0d; }
+.bmenu-head { display: flex; align-items: center; gap: 6px; padding: 7px 8px 6px 10px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+.bmenu-head b { font-size: var(--fs-s); margin-right: auto; }
+.bmenu-head .bicon, .bmenu-head .bgear { width: 22px; height: 22px; min-height: 0; padding: 0; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: var(--r-s); color: var(--muted); }
+.bmenu-head .bicon:hover, .bmenu-head .bgear:hover { color: var(--fg); background: var(--hover); }
+.bmenu-head .bgear.on { color: var(--fg); border-color: var(--line); background: var(--well); }
+.btop { display: grid; grid-template-columns: 66px minmax(0, 1fr); gap: 8px; padding: 8px 10px 4px; }
+.btip { width: 66px; height: 66px; display: block; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-s); }
+.bctl { display: grid; gap: 6px; align-content: center; min-width: 0; }
+.bnum { display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--muted); }
+.bnum input { width: 52px; height: 21px; margin-left: auto; text-align: right; padding: 0 4px; }
+.bnum span { width: 10px; }
+.bslide { display: grid; grid-template-columns: 46px minmax(0, 1fr) 36px; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--muted); }
+.bslide input[type="range"] { width: 100%; }
+.bslide .num { text-align: right; color: var(--fg); font-size: var(--fs-xs); }
+.bsearch { padding: 6px 10px 7px; }
+.bsearch input { width: 100%; height: 23px; }
+.blist { overflow-y: auto; padding: 0 6px 6px; min-height: 120px; }
+.bfolder { padding-bottom: 2px; }
+.bhead { display: flex; align-items: center; gap: 5px; width: 100%; padding: 5px 4px; background: none; border: 0; color: var(--fg); font-size: var(--fs-xs); text-align: left; }
+.bhead .tri { width: 9px; color: var(--muted); font-size: 9px; }
+.bhead .bcount { margin-left: auto; font-size: 9px; color: var(--muted); }
+.brow { position: relative; margin: 1px 0; border: 1px solid transparent; border-radius: var(--r-s); }
+.brow:hover { background: var(--hover); }
+.brow.on { border-color: var(--accent); background: var(--hover); }
+.brow .bpick { display: grid; gap: 0; width: 100%; padding: 2px 4px 1px; background: none; border: 0; color: var(--muted); font-size: 10px; text-align: left; }
+.brow .bstroke { display: block; width: 100%; height: 32px; }
+.brow .bpick span { padding-left: 3px; color: var(--muted); }
+.brow.on .bpick span, .brow:hover .bpick span { color: var(--fg); }
+.brow .bdel { position: absolute; top: 1px; right: 1px; width: 15px; height: 15px; min-height: 0; padding: 0; border-radius: 50%; font-size: 10px; line-height: 1; border: 1px solid var(--line); background: var(--plate); color: var(--muted); }
+.brow .bdel:hover { color: var(--fg); border-color: var(--edge-hi); }
+.bempty { padding: 16px 8px; color: var(--muted); font-size: var(--fs-xs); }
+.bmore { display: grid; gap: 5px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--panel-inset); max-height: 250px; overflow-y: auto; }
+.bchecks { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.bcheck { display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); color: var(--muted); }
+.bcheck input { width: auto; }
+.bcheck select { height: 20px; padding: 0 2px; font-size: var(--fs-xs); }
+.bsave { display: flex; gap: 4px; }
+.bsave input { flex: 1; min-width: 0; height: 22px; }
+.bsave button { min-height: 22px; padding: 0 9px; }
+.bfoot { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-top: 1px solid var(--line); background: var(--chrome); font-size: var(--fs-xs); color: var(--muted); }
+.bfoot span { margin-left: 0; }
+.blink { padding: 0; min-height: 0; border: 0; background: none; color: var(--accent); font-size: var(--fs-xs); }
+.blink:hover { color: var(--accent-hover); }
+.about-scrim { position: fixed; inset: 0; z-index: 84; display: grid; place-items: center; padding: 24px; background: #0000009c; }
+.about-dialog { width: min(560px, calc(100vw - 48px)); max-height: min(620px, calc(100vh - 48px)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--window); border: 1px solid var(--float-line); border-radius: var(--r-m); box-shadow: 0 24px 70px #000b, 0 4px 16px #0008; }
+.about-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; background: var(--chrome); border-bottom: 1px solid var(--line); border-radius: var(--r-m) var(--r-m) 0 0; }
+.about-head > div { display: grid; gap: 2px; min-width: 0; }
+.about-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.about-head .hint { font-size: var(--fs-xs); color: var(--muted); }
+.about-body { padding: 14px 16px; overflow-y: auto; display: grid; gap: 8px; align-content: start; }
+.about-body ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: var(--fs-s); line-height: 1.45; }
+.about-body code { font-size: 11px; color: var(--fg); }
+.about-body .hint { font-size: var(--fs-xs); color: var(--muted); line-height: 1.45; }
+.about-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--chrome); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-m) var(--r-m); }
+.about-foot .hint { margin-right: auto; font-size: var(--fs-xs); }
+.about-foot .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

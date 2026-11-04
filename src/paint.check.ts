@@ -1,7 +1,8 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, newLayer, redo, select, setBaked, setOf, undo, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
 // left half [0,.5] → uv (0..0.25, 0..0.5); right half [.5,1] → uv (0.5..0.75, 0..0.5): the seam is 0.25 apart in UV
@@ -482,5 +483,175 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
     checked++;
   }
   assert.ok(checked > 400, `checked ${checked}`);
+}
+// The blend set and the mask levels: a small stack read back at its centre. The expected bytes are worked out by hand
+// (Photoshop's / W3C's formulas) rather than by calling the code they test; the GPU's mode table must name every mode.
+{
+  const n = 16, ts = setOf(new Float32Array(pos.map((v) => v + 7)), n);
+  const flat = (v: number) => { const a = new Uint8ClampedArray(n * n * 4); for (let i = 0; i < n * n; i++) a.set([v, v, v, 255], i * 4); return a; };
+  ts.layers = [{ ...newLayer(1), px: { color: flat(128) } }, { ...newLayer(2), px: { color: flat(64) } }];
+  const mid = () => (ts.color.image.data as Uint8ClampedArray)[(8 * n + 8) * 4];
+  const expected: [BlendMode, number][] = [
+    ['normal', 64], ['darken', 64], ['multiply', 32], ['color-burn', 0], ['linear-burn', 0], ['lighten', 128],
+    ['screen', 160], ['color-dodge', 171], ['add', 192], ['overlay', 65], ['soft-light', 96], ['hard-light', 64],
+    ['linear-light', 1], ['difference', 64], ['exclusion', 128], ['subtract', 64],
+  ];
+  for (const [mode, value] of expected) {
+    ts.layers[1] = { ...ts.layers[1], blend: { color: mode } };
+    composite(ts);
+    assert.ok(Math.abs(mid() - value) <= 1, `${mode}: ${mid()} is not ${value}`);
+  }
+  for (const m of BLEND_MODES) assert.ok(m.id in MODES, `the GPU composite knows ${m.id}`);
+  // mask levels, non-destructive: the mask byte stays 128 while the read changes
+  const mask = new Uint8Array(n * n).fill(128);
+  ts.layers[1] = { ...ts.layers[1], blend: { color: 'normal' }, mask };
+  composite(ts);
+  assert.ok(Math.abs(mid() - 96) <= 1, `half mask: ${mid()}`);
+  ts.layers[1] = { ...ts.layers[1], maskFx: { white: 0.5 } };
+  composite(ts);
+  assert.equal(mid(), 64, 'white point 0.5 opens a half mask fully');
+  ts.layers[1] = { ...ts.layers[1], maskFx: { invert: true } };
+  composite(ts);
+  assert.ok(Math.abs(mid() - 96) <= 1, `inverted half mask: ${mid()}`);
+  ts.layers[1] = { ...ts.layers[1], maskFx: { gamma: 2 } };
+  composite(ts);
+  assert.ok(Math.abs(mid() - 112) <= 1, `gamma 2 of a half mask: ${mid()}`);
+  assert.equal(ts.layers[1].mask![(8 * n + 8)], 128, 'the mask pixels are never rewritten');
+  assert.equal(maskValue({ white: 0.5 }, 128), 1);
+  assert.ok(Math.abs(maskValue({ gamma: 2 }, 128) - 0.251) < 0.002);
+  assert.equal(maskValue({ invert: true }, 0), 1);
+  assert.equal(maskValue(undefined, 77), 77 / 255);
+}
+// an image stamp: a left-half alpha paints only the left of the dab, where the round tip paints both sides
+{
+  const b: Brush = { radius: 0.2, flow: 1, hardness: 1, erase: false, tip: 'round', basis: [1, 0, 0, 0, 1, 0],
+    alpha: { w: 2, h: 2, data: new Uint8Array([255, 0, 255, 0]) }, values: { color: [0, 0, 255] } };
+  const ts = setOf(new Float32Array(pos), 64);
+  dab(ts, pos, uvs, [0.25, 0.5, 0], b);
+  const px = (u: number, v: number) => (ts.color.image.data as Uint8ClampedArray)[(Math.floor(v * 64) * 64 + Math.floor(u * 64)) * 4 + 2];
+  assert.equal(px(0.05, 0.25), 255, 'the alpha’s left half paints');
+  assert.equal(px(0.2, 0.25), 188, 'the alpha’s empty half leaves the base');
+}
+// angle / roundness: a flat tip reaches across its angle and not along the flattened axis, and turning it 90° swaps them
+{
+  const blue = (ts: ReturnType<typeof setOf>, u: number, v: number) => (ts.color.image.data as Uint8ClampedArray)[(Math.floor(v * 64) * 64 + Math.floor(u * 64)) * 4 + 2];
+  const flat: Brush = { radius: 0.2, flow: 1, hardness: 1, erase: false, tip: 'round', basis: [1, 0, 0, 0, 1, 0], angle: 0, roundness: 0.2, values: { color: [0, 0, 255] } };
+  const ts = setOf(new Float32Array(pos), 64);
+  dab(ts, pos, uvs, [0.25, 0.5, 0], flat);
+  assert.equal(blue(ts, 0.2, 0.25), 255, 'wide across the flat tip');
+  assert.equal(blue(ts, 0.125, 0.31), 188, 'nothing along the flattened axis');
+  const turned = setOf(new Float32Array(pos), 64);
+  dab(turned, pos, uvs, [0.25, 0.5, 0], { ...flat, angle: 90 });
+  assert.equal(blue(turned, 0.125, 0.31), 255, 'turned 90°: wide down the flattening axis');
+  assert.equal(blue(turned, 0.2, 0.25), 188, 'turned 90°: nothing across it');
+}
+// radial symmetry: a dab at 9 o'clock also lands at 3 o'clock, turned about the model's Y axis
+{
+  const blue = (ts: ReturnType<typeof setOf>, u: number, v: number) => (ts.color.image.data as Uint8ClampedArray)[(Math.floor(v * 64) * 64 + Math.floor(u * 64)) * 4 + 2];
+  const b: Brush = { radius: 0.2, flow: 1, hardness: 1, erase: false, tip: 'round', values: { color: [0, 0, 255] }, radial: 2, radialAxis: 1, center: [0.5, 0.5, 0] };
+  const ts = setOf(new Float32Array(pos), 64);
+  dab(ts, pos, uvs, [0.25, 0.5, 0], b);
+  assert.equal(blue(ts, 0.05, 0.25), 255, 'the dab itself');
+  assert.equal(blue(ts, 0.625, 0.25), 255, 'the copy turned 180° about Y');
+  const one = setOf(new Float32Array(pos), 64);
+  dab(one, pos, uvs, [0.25, 0.5, 0], { ...b, radial: 1 });
+  assert.equal(blue(one, 0.625, 0.25), 188, 'without symmetry the far side is untouched');
+}
+// folders: a folder's eye hides every layer filed under it from the composite, and shows them again
+{
+  const n = 16, ts = setOf(new Float32Array(pos.map((v) => v + 13)), n);
+  const red = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) red.set([255, 0, 0, 255], i * 4);
+  ts.layers = [{ ...newLayer(1), px: { color: red }, folder: 'g' }];
+  ts.folders = [{ id: 'g', name: 'G', visible: false, collapsed: false }];
+  composite(ts);
+  const centre = () => (ts.color.image.data as Uint8ClampedArray)[(8 * n + 8) * 4];
+  assert.equal(centre(), 188, 'a folder with its eye off paints nothing');
+  ts.folders = [{ id: 'g', name: 'G', visible: true, collapsed: false }];
+  composite(ts);
+  assert.equal(centre(), 255, 'shown again');
+}
+// levels: a layer's content is levelled as it composites, and its own pixels are never rewritten
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 29)), n);
+  const gray = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) gray.set([128, 128, 128, 255], i * 4);
+  ts.layers = [{ ...newLayer(1), px: { color: gray }, levels: { lo: 0.6, hi: 1, gamma: 1, outLo: 0, outHi: 1 } }];
+  composite(ts);
+  const at = () => (ts.color.image.data as Uint8ClampedArray)[(4 * n + 4) * 4];
+  assert.equal(at(), 0, 'below the input black point');
+  ts.layers[0].levels = { lo: 0, hi: 1, gamma: 1, outLo: 0, outHi: 1 };
+  composite(ts);
+  assert.equal(at(), 128, 'identity levels');
+  assert.equal((ts.layers[0].px.color as Uint8ClampedArray)[(4 * n + 4) * 4], 128, 'the pixels are untouched');
+}
+// filter stack: entries run in order (Levels identity, then HSL +120° turns red green), pixels untouched
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 41)), n);
+  const red = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) red.set([255, 0, 0, 255], i * 4);
+  ts.layers = [{
+    ...newLayer(1), px: { color: red },
+    filters: [
+      { kind: 'levels' as const, lo: 0, hi: 1, gamma: 1, outLo: 0, outHi: 1 },
+      { kind: 'hsl' as const, hue: 120, sat: 1, light: 0 },
+    ],
+  }];
+  composite(ts);
+  const px = (4 * n + 4) * 4, out = ts.color.image.data as Uint8ClampedArray;
+  assert.equal(out[px], 0, 'red turned away');
+  assert.equal(out[px + 1], 255, 'green turned in');
+  assert.equal(out[px + 2], 0, 'blue stays 0');
+  assert.equal((ts.layers[0].px.color as Uint8ClampedArray)[px], 255, 'the pixels are untouched');
+}
+// filter stack: contrast around mid grey, and the stack order can be changed
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 53)), n);
+  const px = new Uint8ClampedArray(n * n * 4);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) px.set([x < 4 ? 32 : 224, x < 4 ? 32 : 224, x < 4 ? 32 : 224, 255], (y * n + x) * 4);
+  ts.layers = [{ ...newLayer(1), px: { color: px }, filters: [{ kind: 'contrast' as const, amount: 2 }] }];
+  composite(ts);
+  const out = ts.color.image.data as Uint8ClampedArray;
+  assert.equal(out[(4 * n + 2) * 4], 0, 'below mid grey pushed down');
+  assert.equal(out[(4 * n + 6) * 4], 255, 'above mid grey pushed up');
+}
+// emissive: its own RGB map over black (additive), leaving the base colour alone
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 61)), n);
+  const glow = new Uint8ClampedArray(n * n * 4);
+  for (let i = 0; i < n * n; i++) glow.set([255, 0, 0, 255], i * 4);
+  ts.channels = ['color', 'emissive'];
+  ts.layers = [{ ...newLayer(1), px: { emissive: glow } }];
+  composite(ts);
+  const o = (4 * n + 4) * 4, em = ts.emissive.image.data as Uint8ClampedArray;
+  assert.equal(em[o], 255, 'red emits');
+  assert.equal(em[o + 1], 0, 'no green');
+  assert.equal((ts.color.image.data as Uint8ClampedArray)[o], 188, 'base colour untouched');
+}
+// user: a spare grayscale map, painted like the scalar channels
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 67)), n);
+  const u = new Uint8ClampedArray(n * n * 2);
+  for (let i = 0; i < n * n; i++) { u[i * 2] = 200; u[i * 2 + 1] = 255; }
+  ts.channels = ['color', 'user'];
+  ts.layers = [{ ...newLayer(1), px: { user: u } }];
+  composite(ts);
+  const o = (4 * n + 4) * 4, px = ts.user.image.data as Uint8ClampedArray;
+  assert.equal(px[o], 200, 'the user value');
+  assert.equal(px[o + 1], 200, 'grey');
+  assert.equal((ts.color.image.data as Uint8ClampedArray)[o], 188, 'base colour untouched');
+}
+// opacity: white by default, painted values cut the surface out
+{
+  const n = 8, ts = setOf(new Float32Array(pos.map((v) => v + 71)), n);
+  const a = new Uint8ClampedArray(n * n * 2);
+  for (let i = 0; i < n * n; i++) { a[i * 2] = 0; a[i * 2 + 1] = 255; }
+  ts.channels = ['color', 'opacity'];
+  ts.layers = [{ ...newLayer(1), px: { opacity: a } }];
+  composite(ts);
+  const o = (4 * n + 4) * 4, px = ts.opacity.image.data as Uint8ClampedArray;
+  assert.equal(px[o], 0, 'painted opacity');
+  assert.equal(px[o + 3], 255, 'the map itself is opaque');
+  assert.equal((ts.color.image.data as Uint8ClampedArray)[o], 188, 'base colour untouched');
 }
 console.log('paint ok');

@@ -286,3 +286,46 @@ button.primary.wide { justify-content: center; }
 .lkind { padding: 1px 5px; border-radius: 3px; font-size: var(--fs-xs); color: var(--muted); background: var(--plate); }
 .lsec { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px 4px; border-bottom: 1px solid var(--line-2); background: var(--panel); cursor: default; }
 .lsec .hint { margin-left: auto; font-size: var(--fs-xs); }
+/* Da Vinci's recent projects: a name over its folder and when, the open one marked */
+.recentlist { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; max-height: 220px; overflow-y: auto; }
+.recentlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 4px 8px; background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-s); color: var(--fg); text-align: left; }
+.recentlist button:hover { background: var(--plate-hi); }
+.recentlist button.on { border-color: var(--accent); }
+.recentlist .rname, .recentlist .rmeta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recentlist .rmeta { font: 10px var(--num); color: var(--muted); }
+
+/* ---- Van Gogh › History tab ---- */
+.histpane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; min-height: 0; height: 100%; }
+.histpane .tsec { margin: 0; }
+.histlist { list-style: none; margin: 0; padding: 0 2px 2px; overflow-y: auto; min-height: 0; display: grid; align-content: start; gap: 1px; }
+.histlist button { display: block; width: 100%; text-align: left; padding: 3px 7px; border: 1px solid transparent; background: none; color: var(--muted); font-size: var(--fs-xs); border-radius: var(--r-s); }
+.histlist button:hover { background: var(--hover); color: var(--fg); }
+.histlist button.on { border-color: var(--accent); color: var(--fg); background: var(--hover); }
+.histfoot { display: flex; gap: 6px; }
+.histfoot button { flex: 1; justify-content: center; }
+
+/* ---- layer folders: a strip above the stack, not a compositing group ---- */
+.lfolderbar { display: grid; gap: 1px; padding: 3px 0 4px; border-bottom: 1px solid var(--line); flex: 0 0 auto; }
+.lfolder { display: flex; align-items: center; gap: 2px; padding: 0 4px; font-size: var(--fs-xs); color: var(--muted); }
+.lfolder.off { opacity: 0.55; }
+.lfolder > button { min-height: 18px; padding: 0 3px; background: none; border: 0; color: var(--muted); justify-content: flex-start; }
+.lfolder > button:hover { color: var(--fg); }
+.lfolder .lfname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); text-align: left; }
+.lfolder .hint { font-size: 9px; }
+.lfolder .lfdel { width: 14px; justify-content: center; }
+.lfolder .lfname-edit { flex: 1; min-width: 0; height: 18px; padding: 0 3px; font-size: var(--fs-xs); }
+.lfolder .lfmove { width: 14px; justify-content: center; }
+/* filter stack rows in the layer settings */
+.filt { display: grid; gap: 3px; padding: 6px 0 6px 2px; border-bottom: 1px solid var(--line-2); }
+.filt .fhead { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-xs); color: var(--fg); }
+.filt .fhead button { width: 18px; height: 18px; padding: 0; justify-content: center; }
+.filt .fhead .fmoves { display: flex; gap: 1px; }
+.filt .fhead .fmoves button { width: 16px; height: 16px; }
+.filt .fhead .fmoves button:disabled { opacity: 0.3; }
+/* smart-material library: saved material stacks above the layer list */
+.matlib { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 0 4px; flex: 0 0 auto; }
+.smat { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--r-s); overflow: hidden; }
+.smat .sname { border: 0; background: var(--plate); color: var(--fg); font-size: var(--fs-xs); padding: 2px 6px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.smat .sname:hover { background: var(--hover); }
+.smat .sdel { border: 0; border-left: 1px solid var(--line); background: none; color: var(--muted); width: 16px; padding: 0; justify-content: center; }
+.smat .sdel:hover { color: var(--fg); }

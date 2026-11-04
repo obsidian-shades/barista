@@ -11,10 +11,14 @@ export interface Group {
   ch: string;
   kind: 0 | 1 | 2 | 3; // 0 colour (RGB, alpha = coverage), 1 a scalar (value, alpha), 2 normals (whiteout), 3 height (adds)
   base: number[];
-  layers: { px: Uint8Array | Uint8ClampedArray; stride: 1 | 2 | 4; op: number; mask?: Uint8Array | Uint8ClampedArray | null; mode: number }[];
+  layers: { px: Uint8Array | Uint8ClampedArray; stride: 1 | 2 | 4; op: number; mask?: Uint8Array | Uint8ClampedArray | null; mode: number; /** The mask's levels, as one vec4 (black, white, gamma, invert). */ fx?: [number, number, number, number] }[];
 }
-/** Blend modes as the shader numbers them. */
-export const MODES: Record<string, number> = { normal: 0, multiply: 1, screen: 2, overlay: 3, add: 4 };
+/** Blend modes as the shader numbers them (paint.ts `BlendMode`, engine texture/mod.rs `blended`). */
+export const MODES: Record<string, number> = {
+  normal: 0, multiply: 1, screen: 2, overlay: 3, add: 4,
+  darken: 5, lighten: 6, 'color-burn': 7, 'color-dodge': 8, 'linear-burn': 9,
+  'hard-light': 10, 'soft-light': 11, difference: 12, exclusion: 13, subtract: 14, 'linear-light': 15,
+};
 
 let gl: THREE.WebGLRenderer | null = null, failed = false;
 /** The viewport's renderer. A new one (the 3D view remounted) can't use targets and textures made on the old
@@ -35,13 +39,36 @@ const VERT = `in vec3 position; void main() { gl_Position = vec4(position.xy, 0.
 const FRAG = `precision highp float; precision highp int;
 uniform highp sampler2D uPrev; uniform highp sampler2D uPx; uniform highp sampler2D uMask;
 uniform int uPass; uniform int uKind; uniform int uMode; uniform int uUseMask; uniform float uOp; uniform vec3 uBase; uniform ivec2 uOff;
+uniform vec4 uMaskFx;
 layout(location = 0) out highp vec4 outColor;
+float soft_light(float d, float s) {
+  float g = d <= 0.25 ? ((16.0 * d - 12.0) * d + 4.0) * d : sqrt(d);
+  return s <= 0.5 ? d - (1.0 - 2.0 * s) * d * (1.0 - d) : d + (2.0 * s - 1.0) * (g - d);
+}
 float blended(float d, float s, int m) {
   if (m == 1) return d * s;
   if (m == 2) return 1.0 - (1.0 - d) * (1.0 - s);
   if (m == 3) return d < 0.5 ? 2.0 * d * s : 1.0 - 2.0 * (1.0 - d) * (1.0 - s);
   if (m == 4) return min(1.0, d + s);
+  if (m == 5) return min(d, s);
+  if (m == 6) return max(d, s);
+  if (m == 7) return s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - d) / s);
+  if (m == 8) return d <= 0.0 ? 0.0 : (s >= 1.0 ? 1.0 : min(1.0, d / (1.0 - s)));
+  if (m == 9) return max(0.0, d + s - 1.0);
+  if (m == 10) return s < 0.5 ? 2.0 * d * s : 1.0 - 2.0 * (1.0 - d) * (1.0 - s);
+  if (m == 11) return soft_light(d, s);
+  if (m == 12) return abs(d - s);
+  if (m == 13) return d + s - 2.0 * d * s;
+  if (m == 14) return max(0.0, d - s);
+  if (m == 15) return clamp(d + 2.0 * s - 1.0, 0.0, 1.0);
   return s;
+}
+float mask_at(ivec2 at) {
+  if (uUseMask == 0) return 1.0;
+  float raw = texelFetch(uMask, at, 0).r;
+  float v = uMaskFx.y > uMaskFx.x ? clamp((raw - uMaskFx.x) / (uMaskFx.y - uMaskFx.x), 0.0, 1.0) : (raw >= uMaskFx.y ? 1.0 : 0.0);
+  v = pow(v, uMaskFx.z);
+  return mix(v, 1.0 - v, uMaskFx.w);
 }
 void main() {
   ivec2 here = ivec2(gl_FragCoord.xy);
@@ -57,7 +84,7 @@ void main() {
   }
   ivec2 at = here + uOff;
   vec4 p = texelFetch(uPx, at, 0);
-  float m = uUseMask == 1 ? texelFetch(uMask, at, 0).r : 1.0;
+  float m = mask_at(at);
   if (uKind == 0) {
     float a = p.a * uOp * m;
     outColor = vec4(prev.r + (blended(prev.r, p.r, uMode) - prev.r) * a, prev.g + (blended(prev.g, p.g, uMode) - prev.g) * a,
@@ -91,7 +118,7 @@ function kitFor(r: THREE.WebGLRenderer, n: number): Kit | null {
   const rt = (ty: THREE.TextureDataType) => new THREE.WebGLRenderTarget(tw, th, { type: ty, format: THREE.RGBAFormat, depthBuffer: false, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
   const mat = new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: VERT, fragmentShader: FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
-    uniforms: { uPrev: { value: null }, uPx: { value: null }, uMask: { value: null }, uPass: { value: 0 }, uKind: { value: 0 }, uMode: { value: 0 }, uUseMask: { value: 0 }, uOp: { value: 1 }, uBase: { value: new THREE.Vector3() }, uOff: { value: new THREE.Vector2() } },
+    uniforms: { uPrev: { value: null }, uPx: { value: null }, uMask: { value: null }, uPass: { value: 0 }, uKind: { value: 0 }, uMode: { value: 0 }, uUseMask: { value: 0 }, uOp: { value: 1 }, uBase: { value: new THREE.Vector3() }, uOff: { value: new THREE.Vector2() }, uMaskFx: { value: new THREE.Vector4(0, 1, 1, 0) } },
   });
   // one triangle over the whole target
   const g = new THREE.BufferGeometry();
@@ -135,6 +162,9 @@ function upload(r: THREE.WebGLRenderer, t: THREE.DataTexture, px: Uint8Array | U
 
 /** Can a composite of an n² set run here? */
 export const gpuCompositeReady = (n: number) => !!gl && !failed && !gl.getContext().isContextLost() && n <= gl.capabilities.maxTextureSize;
+/** The last composite really ran on the GPU (the check page reads it: a shader that fails to compile falls back to the
+ *  CPU, and a pass that quietly produced nothing would otherwise look like a success). */
+export let gpuUsed = false;
 const bytes = (a: Uint8Array | Uint8ClampedArray) => (a instanceof Uint8Array ? a : new Uint8Array(a.buffer, a.byteOffset, a.length));
 
 /** Composite texel box (x0, y0)–(x1, y1) of an n² set. `emit` receives each group's result per tile: RGBA bytes, row 0
@@ -142,6 +172,7 @@ const bytes = (a: Uint8Array | Uint8ClampedArray) => (a instanceof Uint8Array ? 
  *  result is read straight into it and `emit` gets null (only post-processing left). False: nothing was done (no
  *  GPU, or it failed), and the caller composites on the CPU. */
 export function gpuComposite(n: number, x0: number, y0: number, x1: number, y1: number, groups: Group[], emit: (g: Group, buf: Uint8Array | null, tx: number, ty: number, w: number, h: number) => void, into?: (g: Group) => Uint8Array | Uint8ClampedArray | null): boolean {
+  gpuUsed = false;
   const r = gl;
   if (!r || !gpuCompositeReady(n)) return false;
   const k = kitFor(r, n);
@@ -165,6 +196,8 @@ export function gpuComposite(n: number, x0: number, y0: number, x1: number, y1: 
           const t = scratchOf(r, k, l.stride, l.stride);
           upload(r, t, l.px, n, l.stride, tx, ty, w, h);
           if (l.mask) { const m = scratchOf(r, k, 1, 0); upload(r, m, l.mask, n, 1, tx, ty, w, h); u.uMask.value = m; }
+          const fx = l.fx ?? [0, 1, 1, 0];
+          (u.uMaskFx.value as THREE.Vector4).set(fx[0], fx[1], fx[2], fx[3]);
           u.uUseMask.value = l.mask ? 1 : 0; u.uPx.value = t; u.uPrev.value = a.texture; u.uOp.value = l.op; u.uMode.value = l.mode;
           pass(b);
           [a, b] = [b, a];
@@ -175,6 +208,7 @@ export function gpuComposite(n: number, x0: number, y0: number, x1: number, y1: 
         else { r.readRenderTargetPixels(k.out, 0, 0, w, h, k.buf); emit(g, k.buf, tx, ty, w, h); }
       }
     }
+    gpuUsed = true;
     return true;
   } catch (e) {
     console.warn('GPU composite failed, using the CPU from now on', e);

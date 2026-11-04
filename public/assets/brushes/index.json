@@ -1,0 +1,482 @@
+[
+ {
+  "id": "BarcodeBlock",
+  "name": "Barcode Block",
+  "file": "alphas/BarcodeBlock.png",
+  "thumb": "thumbs/BarcodeBlock.png"
+ },
+ {
+  "id": "BloodSplatterDirections",
+  "name": "Blood Splatter Directions",
+  "file": "alphas/BloodSplatterDirections.png",
+  "thumb": "thumbs/BloodSplatterDirections.png"
+ },
+ {
+  "id": "BoltCluster",
+  "name": "Bolt Cluster",
+  "file": "alphas/BoltCluster.png",
+  "thumb": "thumbs/BoltCluster.png"
+ },
+ {
+  "id": "BranchTwigs",
+  "name": "Branch Twigs",
+  "file": "alphas/BranchTwigs.png",
+  "thumb": "thumbs/BranchTwigs.png"
+ },
+ {
+  "id": "BulletImpactCluster",
+  "name": "Bullet Impact Cluster",
+  "file": "alphas/BulletImpactCluster.png",
+  "thumb": "thumbs/BulletImpactCluster.png"
+ },
+ {
+  "id": "BurnMarks",
+  "name": "Burn Marks",
+  "file": "alphas/BurnMarks.png",
+  "thumb": "thumbs/BurnMarks.png"
+ },
+ {
+  "id": "CableArc",
+  "name": "Cable Arc",
+  "file": "alphas/CableArc.png",
+  "thumb": "thumbs/CableArc.png"
+ },
+ {
+  "id": "ChalkGrain",
+  "name": "Chalk Grain",
+  "file": "alphas/ChalkGrain.png",
+  "thumb": "thumbs/ChalkGrain.png"
+ },
+ {
+  "id": "CharcoalSmudge",
+  "name": "Charcoal Smudge",
+  "file": "alphas/CharcoalSmudge.png",
+  "thumb": "thumbs/CharcoalSmudge.png"
+ },
+ {
+  "id": "ChevronBands",
+  "name": "Chevron Bands",
+  "file": "alphas/ChevronBands.png",
+  "thumb": "thumbs/ChevronBands.png"
+ },
+ {
+  "id": "CircleOfDashesUI",
+  "name": "Circle Of Dashes UI",
+  "file": "alphas/CircleOfDashesUI.png",
+  "thumb": "thumbs/CircleOfDashesUI.png"
+ },
+ {
+  "id": "CircuitBranch",
+  "name": "Circuit Branch",
+  "file": "alphas/CircuitBranch.png",
+  "thumb": "thumbs/CircuitBranch.png"
+ },
+ {
+  "id": "CircuitNodes",
+  "name": "Circuit Nodes",
+  "file": "alphas/CircuitNodes.png",
+  "thumb": "thumbs/CircuitNodes.png"
+ },
+ {
+  "id": "CircuitRing",
+  "name": "Circuit Ring",
+  "file": "alphas/CircuitRing.png",
+  "thumb": "thumbs/CircuitRing.png"
+ },
+ {
+  "id": "ConcentricRings",
+  "name": "Concentric Rings",
+  "file": "alphas/ConcentricRings.png",
+  "thumb": "thumbs/ConcentricRings.png"
+ },
+ {
+  "id": "CrackSpiderweb",
+  "name": "Crack Spiderweb",
+  "file": "alphas/CrackSpiderweb.png",
+  "thumb": "thumbs/CrackSpiderweb.png"
+ },
+ {
+  "id": "Cracks",
+  "name": "Cracks",
+  "file": "alphas/Cracks.png",
+  "thumb": "thumbs/Cracks.png"
+ },
+ {
+  "id": "Crosshatch",
+  "name": "Crosshatch",
+  "file": "alphas/Crosshatch.png",
+  "thumb": "thumbs/Crosshatch.png"
+ },
+ {
+  "id": "DashedLine",
+  "name": "Dashed Line",
+  "file": "alphas/DashedLine.png",
+  "thumb": "thumbs/DashedLine.png"
+ },
+ {
+  "id": "DataStreamColumns",
+  "name": "Data Stream Columns",
+  "file": "alphas/DataStreamColumns.png",
+  "thumb": "thumbs/DataStreamColumns.png"
+ },
+ {
+  "id": "DottedLine",
+  "name": "Dotted Line",
+  "file": "alphas/DottedLine.png",
+  "thumb": "thumbs/DottedLine.png"
+ },
+ {
+  "id": "DryBrush",
+  "name": "Dry Brush",
+  "file": "alphas/DryBrush.png",
+  "thumb": "thumbs/DryBrush.png"
+ },
+ {
+  "id": "DustDirtPatch",
+  "name": "Dust Dirt Patch",
+  "file": "alphas/DustDirtPatch.png",
+  "thumb": "thumbs/DustDirtPatch.png"
+ },
+ {
+  "id": "EdgeWearBroken",
+  "name": "Edge Wear Broken",
+  "file": "alphas/EdgeWearBroken.png",
+  "thumb": "thumbs/EdgeWearBroken.png"
+ },
+ {
+  "id": "EnergyArc",
+  "name": "Energy Arc",
+  "file": "alphas/EnergyArc.png",
+  "thumb": "thumbs/EnergyArc.png"
+ },
+ {
+  "id": "FeatherSingle",
+  "name": "Feather Single",
+  "file": "alphas/FeatherSingle.png",
+  "thumb": "thumbs/FeatherSingle.png"
+ },
+ {
+  "id": "FernFrond",
+  "name": "Fern Frond",
+  "file": "alphas/FernFrond.png",
+  "thumb": "thumbs/FernFrond.png"
+ },
+ {
+  "id": "FingerprintSmudge",
+  "name": "Fingerprint Smudge",
+  "file": "alphas/FingerprintSmudge.png",
+  "thumb": "thumbs/FingerprintSmudge.png"
+ },
+ {
+  "id": "FrostCrystals",
+  "name": "Frost Crystals",
+  "file": "alphas/FrostCrystals.png",
+  "thumb": "thumbs/FrostCrystals.png"
+ },
+ {
+  "id": "GlitchBlocks",
+  "name": "Glitch Blocks",
+  "file": "alphas/GlitchBlocks.png",
+  "thumb": "thumbs/GlitchBlocks.png"
+ },
+ {
+  "id": "GrassTuft",
+  "name": "Grass Tuft",
+  "file": "alphas/GrassTuft.png",
+  "thumb": "thumbs/GrassTuft.png"
+ },
+ {
+  "id": "GridLines",
+  "name": "Grid Lines",
+  "file": "alphas/GridLines.png",
+  "thumb": "thumbs/GridLines.png"
+ },
+ {
+  "id": "GrimeStreakDown",
+  "name": "Grime Streak Down",
+  "file": "alphas/GrimeStreakDown.png",
+  "thumb": "thumbs/GrimeStreakDown.png"
+ },
+ {
+  "id": "GrungeBlotches",
+  "name": "Grunge Blotches",
+  "file": "alphas/GrungeBlotches.png",
+  "thumb": "thumbs/GrungeBlotches.png"
+ },
+ {
+  "id": "HalftoneDotsRadial",
+  "name": "Halftone Dots Radial",
+  "file": "alphas/HalftoneDotsRadial.png",
+  "thumb": "thumbs/HalftoneDotsRadial.png"
+ },
+ {
+  "id": "HardRound",
+  "name": "Hard Round",
+  "file": "alphas/HardRound.png",
+  "thumb": "thumbs/HardRound.png"
+ },
+ {
+  "id": "HexCellCluster",
+  "name": "Hex Cell Cluster",
+  "file": "alphas/HexCellCluster.png",
+  "thumb": "thumbs/HexCellCluster.png"
+ },
+ {
+  "id": "HexGridFade",
+  "name": "Hex Grid Fade",
+  "file": "alphas/HexGridFade.png",
+  "thumb": "thumbs/HexGridFade.png"
+ },
+ {
+  "id": "HUDReticle",
+  "name": "HUD Reticle",
+  "file": "alphas/HUDReticle.png",
+  "thumb": "thumbs/HUDReticle.png"
+ },
+ {
+  "id": "InkBrushStrokeTaper",
+  "name": "Ink Brush Stroke Taper",
+  "file": "alphas/InkBrushStrokeTaper.png",
+  "thumb": "thumbs/InkBrushStrokeTaper.png"
+ },
+ {
+  "id": "LeafCluster",
+  "name": "Leaf Cluster",
+  "file": "alphas/LeafCluster.png",
+  "thumb": "thumbs/LeafCluster.png"
+ },
+ {
+  "id": "LeafSingle",
+  "name": "Leaf Single",
+  "file": "alphas/LeafSingle.png",
+  "thumb": "thumbs/LeafSingle.png"
+ },
+ {
+  "id": "LichenPatch",
+  "name": "Lichen Patch",
+  "file": "alphas/LichenPatch.png",
+  "thumb": "thumbs/LichenPatch.png"
+ },
+ {
+  "id": "MossSplotch",
+  "name": "Moss Splotch",
+  "file": "alphas/MossSplotch.png",
+  "thumb": "thumbs/MossSplotch.png"
+ },
+ {
+  "id": "MushroomCaps",
+  "name": "Mushroom Caps",
+  "file": "alphas/MushroomCaps.png",
+  "thumb": "thumbs/MushroomCaps.png"
+ },
+ {
+  "id": "OilSplashRing",
+  "name": "Oil Splash Ring",
+  "file": "alphas/OilSplashRing.png",
+  "thumb": "thumbs/OilSplashRing.png"
+ },
+ {
+  "id": "OilStroke",
+  "name": "Oil Stroke",
+  "file": "alphas/OilStroke.png",
+  "thumb": "thumbs/OilStroke.png"
+ },
+ {
+  "id": "PaintChipsEdge",
+  "name": "Paint Chips Edge",
+  "file": "alphas/PaintChipsEdge.png",
+  "thumb": "thumbs/PaintChipsEdge.png"
+ },
+ {
+  "id": "PanelCorner",
+  "name": "Panel Corner",
+  "file": "alphas/PanelCorner.png",
+  "thumb": "thumbs/PanelCorner.png"
+ },
+ {
+  "id": "PanelSeam",
+  "name": "Panel Seam",
+  "file": "alphas/PanelSeam.png",
+  "thumb": "thumbs/PanelSeam.png"
+ },
+ {
+  "id": "ParallelLines",
+  "name": "Parallel Lines",
+  "file": "alphas/ParallelLines.png",
+  "thumb": "thumbs/ParallelLines.png"
+ },
+ {
+  "id": "PawPrint",
+  "name": "Paw Print",
+  "file": "alphas/PawPrint.png",
+  "thumb": "thumbs/PawPrint.png"
+ },
+ {
+  "id": "PeelingFlake",
+  "name": "Peeling Flake",
+  "file": "alphas/PeelingFlake.png",
+  "thumb": "thumbs/PeelingFlake.png"
+ },
+ {
+  "id": "PetalFlower",
+  "name": "Petal Flower",
+  "file": "alphas/PetalFlower.png",
+  "thumb": "thumbs/PetalFlower.png"
+ },
+ {
+  "id": "PineNeedles",
+  "name": "Pine Needles",
+  "file": "alphas/PineNeedles.png",
+  "thumb": "thumbs/PineNeedles.png"
+ },
+ {
+  "id": "PlasmaBurn",
+  "name": "Plasma Burn",
+  "file": "alphas/PlasmaBurn.png",
+  "thumb": "thumbs/PlasmaBurn.png"
+ },
+ {
+  "id": "RainStreaks",
+  "name": "Rain Streaks",
+  "file": "alphas/RainStreaks.png",
+  "thumb": "thumbs/RainStreaks.png"
+ },
+ {
+  "id": "RiverStoneScatter",
+  "name": "River Stone Scatter",
+  "file": "alphas/RiverStoneScatter.png",
+  "thumb": "thumbs/RiverStoneScatter.png"
+ },
+ {
+  "id": "RivetRow",
+  "name": "Rivet Row",
+  "file": "alphas/RivetRow.png",
+  "thumb": "thumbs/RivetRow.png"
+ },
+ {
+  "id": "RustBloomCluster",
+  "name": "Rust Bloom Cluster",
+  "file": "alphas/RustBloomCluster.png",
+  "thumb": "thumbs/RustBloomCluster.png"
+ },
+ {
+  "id": "SandGrains",
+  "name": "Sand Grains",
+  "file": "alphas/SandGrains.png",
+  "thumb": "thumbs/SandGrains.png"
+ },
+ {
+  "id": "ScanlineBand",
+  "name": "Scanline Band",
+  "file": "alphas/ScanlineBand.png",
+  "thumb": "thumbs/ScanlineBand.png"
+ },
+ {
+  "id": "SciFiGlyphs",
+  "name": "Sci Fi Glyphs",
+  "file": "alphas/SciFiGlyphs.png",
+  "thumb": "thumbs/SciFiGlyphs.png"
+ },
+ {
+  "id": "ScratchBundleLong",
+  "name": "Scratch Bundle Long",
+  "file": "alphas/ScratchBundleLong.png",
+  "thumb": "thumbs/ScratchBundleLong.png"
+ },
+ {
+  "id": "Scratches",
+  "name": "Scratches",
+  "file": "alphas/Scratches.png",
+  "thumb": "thumbs/Scratches.png"
+ },
+ {
+  "id": "SnowflakeSix",
+  "name": "Snowflake Six",
+  "file": "alphas/SnowflakeSix.png",
+  "thumb": "thumbs/SnowflakeSix.png"
+ },
+ {
+  "id": "SoftRound",
+  "name": "Soft Round",
+  "file": "alphas/SoftRound.png",
+  "thumb": "thumbs/SoftRound.png"
+ },
+ {
+  "id": "Splatter",
+  "name": "Splatter",
+  "file": "alphas/Splatter.png",
+  "thumb": "thumbs/Splatter.png"
+ },
+ {
+  "id": "SpongeStamp",
+  "name": "Sponge Stamp",
+  "file": "alphas/SpongeStamp.png",
+  "thumb": "thumbs/SpongeStamp.png"
+ },
+ {
+  "id": "SprayPaintSoft",
+  "name": "Spray Paint Soft",
+  "file": "alphas/SprayPaintSoft.png",
+  "thumb": "thumbs/SprayPaintSoft.png"
+ },
+ {
+  "id": "StarBurst",
+  "name": "Star Burst",
+  "file": "alphas/StarBurst.png",
+  "thumb": "thumbs/StarBurst.png"
+ },
+ {
+  "id": "Stipple",
+  "name": "Stipple",
+  "file": "alphas/Stipple.png",
+  "thumb": "thumbs/Stipple.png"
+ },
+ {
+  "id": "StraightLine",
+  "name": "Straight Line",
+  "file": "alphas/StraightLine.png",
+  "thumb": "thumbs/StraightLine.png"
+ },
+ {
+  "id": "TechGreebles",
+  "name": "Tech Greebles",
+  "file": "alphas/TechGreebles.png",
+  "thumb": "thumbs/TechGreebles.png"
+ },
+ {
+  "id": "TreeBranchFractal",
+  "name": "Tree Branch Fractal",
+  "file": "alphas/TreeBranchFractal.png",
+  "thumb": "thumbs/TreeBranchFractal.png"
+ },
+ {
+  "id": "VentSlots",
+  "name": "Vent Slots",
+  "file": "alphas/VentSlots.png",
+  "thumb": "thumbs/VentSlots.png"
+ },
+ {
+  "id": "WarningChevronStripes",
+  "name": "Warning Chevron Stripes",
+  "file": "alphas/WarningChevronStripes.png",
+  "thumb": "thumbs/WarningChevronStripes.png"
+ },
+ {
+  "id": "WaterDroplets",
+  "name": "Water Droplets",
+  "file": "alphas/WaterDroplets.png",
+  "thumb": "thumbs/WaterDroplets.png"
+ },
+ {
+  "id": "WaterStainRing",
+  "name": "Water Stain Ring",
+  "file": "alphas/WaterStainRing.png",
+  "thumb": "thumbs/WaterStainRing.png"
+ },
+ {
+  "id": "WatercolorBleed",
+  "name": "Watercolor Bleed",
+  "file": "alphas/WatercolorBleed.png",
+  "thumb": "thumbs/WatercolorBleed.png"
+ }
+]

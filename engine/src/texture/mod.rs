@@ -129,14 +129,112 @@ struct Layer {
     px: Vec<String>,
     #[serde(default)]
     mask: bool,
+    #[serde(default, rename = "maskFx")]
+    mask_fx: Option<MaskFx>,
+    /// The folder this layer is filed under (the editor's layer folders); a folder with its eye off hides it.
+    #[serde(default)]
+    folder: Option<String>,
+    /// The layer's non-destructive Levels, applied to its content before it blends (the editor's `levelValue`).
+    #[serde(default)]
+    levels: Option<Levels>,
+    /// The editor's filter stack, in order: `levels` and `hsl` entries, applied to the content before it blends.
+    #[serde(default)]
+    filters: Vec<Filter>,
     fill: Option<Fill>,
     decal: Option<Decal>,
     gen: Option<Gen>,
     #[serde(default)]
     bevel: Option<Bevel>,
 }
+/// A layer folder as the editor saves it; only the eye matters to the export (collapse is panel state).
 #[derive(Deserialize)]
-struct Set { size: usize, channels: Vec<String>, layers: Vec<Layer> }
+struct Folder { id: String, #[serde(default = "yes")] visible: bool }
+/// The editor's per-layer non-destructive Levels (input black / white, gamma, output black / white, 0..1).
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+struct Levels { lo: f32, hi: f32, gamma: f32, out_lo: f32, out_hi: f32 }
+impl Levels {
+    fn at(&self, v: f32) -> f32 { level_at(self.lo, self.hi, self.gamma, self.out_lo, self.out_hi, v) }
+}
+fn level_at(lo: f32, hi: f32, gamma: f32, out_lo: f32, out_hi: f32, v: f32) -> f32 {
+    let lo = lo.min(hi - 1e-4);
+    let hi = hi.max(lo + 1e-4);
+    let x = ((v / 255.0 - lo) / (hi - lo)).clamp(0.0, 1.0);
+    let g = x.powf(1.0 / gamma.max(0.01));
+    (out_lo + g * (out_hi - out_lo)) * 255.0
+}
+/// One filter in a layer's stack; `kind` says which fields matter (`levels`: lo / hi / gamma / outLo / outHi,
+/// `hsl`: hue / sat / light). Unknown kinds are ignored, so a newer editor's filter does not break an older engine.
+#[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct Filter {
+    kind: String,
+    #[serde(default)] lo: f32,
+    #[serde(default)] hi: f32,
+    #[serde(default)] gamma: f32,
+    #[serde(default)] out_lo: f32,
+    #[serde(default)] out_hi: f32,
+    #[serde(default)] hue: f32,
+    #[serde(default)] sat: f32,
+    #[serde(default)] light: f32,
+    #[serde(default = "one")] amount: f32,
+}
+fn one() -> f32 { 1.0 }
+fn apply_levels(te: &mut Texel, level: impl Fn(f32) -> f32) {
+    if let Some((c, _)) = &mut te.color { for x in c.iter_mut() { *x = level(*x); } }
+    if let Some((c, _)) = &mut te.emissive { for x in c.iter_mut() { *x = level(*x); } }
+    if let Some((x, _)) = &mut te.rough { *x = level(*x); }
+    if let Some((x, _)) = &mut te.metal { *x = level(*x); }
+    if let Some((x, _)) = &mut te.height { *x = level(*x); }
+    if let Some((x, _)) = &mut te.user { *x = level(*x); }
+    if let Some((x, _)) = &mut te.opacity { *x = level(*x); }
+}
+/// Hue (degrees) / Saturation (0..2) / Lightness (-1..1), colour channels only; the editor's `hslApply`.
+fn hsl_apply(rgb: [f32; 3], f: &Filter) -> [f32; 3] {
+    let (r, g, b) = (rgb[0], rgb[1], rgb[2]);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    let (mut h, mut s) = (0.0, 0.0);
+    if d > 1e-6 {
+        s = d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6);
+        h = if max == r { ((g - b) / d) % 6.0 } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+        h *= 60.0;
+    }
+    let h = (h + f.hue).rem_euclid(360.0);
+    let s = (s * f.sat).clamp(0.0, 1.0);
+    let l = (l + f.light).clamp(0.0, 1.0);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let hp = h / 60.0;
+    let x = c * (1.0 - ((hp % 2.0) - 1.0).abs());
+    let m = l - c / 2.0;
+    let out = if hp < 1.0 { [c, x, 0.0] } else if hp < 2.0 { [x, c, 0.0] } else if hp < 3.0 { [0.0, c, x] }
+        else if hp < 4.0 { [0.0, x, c] } else if hp < 5.0 { [x, 0.0, c] } else { [c, 0.0, x] };
+    [out[0] + m, out[1] + m, out[2] + m]
+}
+fn apply_filter(te: &mut Texel, f: &Filter) {
+    match f.kind.as_str() {
+        "levels" => apply_levels(te, |v| level_at(f.lo, f.hi, f.gamma, f.out_lo, f.out_hi, v)),
+        "hsl" => {
+            if let Some((c, _)) = &mut te.color {
+                let o = hsl_apply([c[0] / 255.0, c[1] / 255.0, c[2] / 255.0], f);
+                *c = [o[0] * 255.0, o[1] * 255.0, o[2] * 255.0];
+            }
+            if let Some((c, _)) = &mut te.emissive {
+                let o = hsl_apply([c[0] / 255.0, c[1] / 255.0, c[2] / 255.0], f);
+                *c = [o[0] * 255.0, o[1] * 255.0, o[2] * 255.0];
+            }
+        },
+        "contrast" => {
+            let k = f.amount;
+            apply_levels(te, |v| ((v / 255.0 - 0.5) * k + 0.5).clamp(0.0, 1.0) * 255.0);
+        }
+        _ => {}
+    }
+}
+#[derive(Deserialize)]
+struct Set { size: usize, channels: Vec<String>, layers: Vec<Layer>, #[serde(default)] folders: Vec<Folder> }
 #[derive(Deserialize)]
 struct Part { name: String, #[serde(default = "yes")] visible: bool, #[serde(default)] normals: bool }
 fn yes() -> bool { true }
@@ -170,6 +268,10 @@ pub struct ExportReq {
     pub reliefs: HashMap<String, ReliefMaps>,
     /// The FBX's file name, when the Pack carries one (blob `fbx`).
     pub fbx: Option<String>,
+    /// The glTF binary's file name, when the Pack carries one (blob `glb`): its images name the maps this export
+    /// writes, and they go into it (`embed_glb`), so the .glb is the whole asset in one file.
+    #[serde(default)]
+    pub glb: Option<String>,
     /// Da Vinci's showcase (its settings and pose): with an FBX, Blender builds `<base>.blend` from it (`showcase`).
     #[serde(default)]
     pub showcase: Option<serde_json::Value>,
@@ -177,6 +279,10 @@ pub struct ExportReq {
     /// instead of a set per part that is mostly empty.
     #[serde(default)]
     pub atlas: bool,
+    /// The maps to write, by suffix ("BaseColor", "Normal", "ORM"…); None writes every map the preset has. Ignored for
+    /// a .glb or a Blender-ready export, whose material links name every map.
+    #[serde(default)]
+    pub maps: Option<Vec<String>>,
 }
 /// Where a relief decal's three maps are, as the editor loads them.
 #[derive(Deserialize, Clone)]
@@ -206,14 +312,50 @@ fn decode(path: &Path) -> Result<Map, String> {
     Ok(Map { w: img.width() as usize, h: img.height() as usize, data: img.into_raw() })
 }
 
-/// Blend on 0..1 values before the layer's alpha (paint.ts `blended`).
+/// Blend on 0..1 values before the layer's alpha (paint.ts `blended`, gpucomp.ts: the same set and maths).
 fn blended(d: f32, s: f32, mode: &str) -> f32 {
     match mode {
+        "darken" => d.min(s),
         "multiply" => d * s,
+        "color-burn" => if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - d) / s).min(1.0) },
+        "linear-burn" => (d + s - 1.0).max(0.0),
+        "lighten" => d.max(s),
         "screen" => 1.0 - (1.0 - d) * (1.0 - s),
-        "overlay" => if d < 0.5 { 2.0 * d * s } else { 1.0 - 2.0 * (1.0 - d) * (1.0 - s) },
+        "color-dodge" => if d <= 0.0 { 0.0 } else if s >= 1.0 { 1.0 } else { (d / (1.0 - s)).min(1.0) },
         "add" => (d + s).min(1.0),
+        "overlay" => if d < 0.5 { 2.0 * d * s } else { 1.0 - 2.0 * (1.0 - d) * (1.0 - s) },
+        "soft-light" => {
+            let g = if d <= 0.25 { ((16.0 * d - 12.0) * d + 4.0) * d } else { d.sqrt() };
+            if s <= 0.5 { d - (1.0 - 2.0 * s) * d * (1.0 - d) } else { d + (2.0 * s - 1.0) * (g - d) }
+        }
+        "hard-light" => if s < 0.5 { 2.0 * d * s } else { 1.0 - 2.0 * (1.0 - d) * (1.0 - s) },
+        "linear-light" => (d + 2.0 * s - 1.0).clamp(0.0, 1.0),
+        "difference" => (d - s).abs(),
+        "exclusion" => d + s - 2.0 * d * s,
+        "subtract" => (d - s).max(0.0),
         _ => s,
+    }
+}
+
+/// Non-destructive mask adjustments (paint.ts `MaskFx`): the stored mask is remapped wherever it is read, so the
+/// export and the editor agree and the mask's own pixels stay untouched.
+#[derive(Deserialize, Clone)]
+struct MaskFx {
+    #[serde(default)]
+    invert: bool,
+    #[serde(default)]
+    black: Option<f32>,
+    #[serde(default)]
+    white: Option<f32>,
+    #[serde(default)]
+    gamma: Option<f32>,
+}
+impl MaskFx {
+    fn apply(&self, m: f32) -> f32 {
+        let (b, w) = (self.black.unwrap_or(0.0), self.white.unwrap_or(1.0));
+        let mut v = if w > b { ((m - b) / (w - b)).clamp(0.0, 1.0) } else if m >= w { 1.0 } else { 0.0 };
+        v = v.powf(self.gamma.unwrap_or(1.0));
+        if self.invert { 1.0 - v } else { v }
     }
 }
 
@@ -222,7 +364,7 @@ enum Src<'a> { Pixels, Fill(&'a Fill, &'a Material), Decal(DecalFrame, &'a [Map]
 
 /// One part's maps at size n: composite colour, roughness, metallic, normal, height, AO, and which texels are
 /// painted (for the padding) and on the surface.
-struct Out { color: Vec<[u8; 3]>, rough: Vec<u8>, metal: Vec<u8>, normal: Vec<[u8; 3]>, height: Vec<u8>, ao: Vec<u8>, covered: Vec<bool>, owner: Vec<u32> }
+struct Out { color: Vec<[u8; 3]>, emissive: Vec<[u8; 3]>, rough: Vec<u8>, metal: Vec<u8>, normal: Vec<[u8; 3]>, height: Vec<u8>, user: Vec<u8>, opacity: Vec<u8>, ao: Vec<u8>, covered: Vec<bool>, owner: Vec<u32> }
 
 #[allow(clippy::too_many_arguments)]
 fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Option<&Occlusion>, edges: Option<&Edges>, tiles: &dyn Fn(u32, &str, usize) -> Vec<u8>, assets: &Assets) -> Out {
@@ -232,7 +374,10 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
     let up = Up { n: wn, on: &w_owner };
     let on = |c: &str| set.channels.iter().any(|x| x == c);
     // decals always on top of the material stack (paint.ts `decalsLast`), whatever order an older file holds
-    let mut shown: Vec<&Layer> = set.layers.iter().filter(|l| l.visible && l.opacity > 0.0).collect();
+    let hidden: std::collections::HashSet<&str> = set.folders.iter().filter(|f| !f.visible).map(|f| f.id.as_str()).collect();
+    let mut shown: Vec<&Layer> = set.layers.iter()
+        .filter(|l| l.visible && l.opacity > 0.0 && l.folder.as_deref().is_none_or(|f| !hidden.contains(f)))
+        .collect();
     shown.sort_by_key(|l| l.decal.is_some());
     // each layer's working-res buffers, and how it renders here
     let bufs: Vec<HashMap<String, Vec<u8>>> = shown
@@ -263,7 +408,7 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
     let rows: Vec<_> = (0..n)
         .into_par_iter()
         .map(|y| {
-            let mut row = (vec![[188u8; 3]; n], vec![128u8; n], vec![0u8; n], vec![[128u8, 128, 255]; n], vec![128u8; n], vec![255u8; n], vec![false; n]);
+            let mut row = (vec![[188u8; 3]; n], vec![128u8; n], vec![0u8; n], vec![[128u8, 128, 255]; n], vec![128u8; n], vec![255u8; n], vec![false; n], vec![[0u8; 3]; n], vec![0u8; n], vec![255u8; n]);
             let mut tmp = [0f32; 4];
             for x in 0..n {
                 let t = owner[y * n + x];
@@ -283,6 +428,7 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                     .map(|(j, l)| {
                         let buf = &bufs[j];
                         let mask = buf.get("mask").map(|m| up.sample(m, 1, true, u, v, &mut tmp) * tmp[0] / 255.0).unwrap_or(1.0);
+                        let mask = l.mask_fx.as_ref().map_or(mask, |fx| fx.apply(mask));
                         let mut te = match &srcs[j] {
                             Src::Fill(f, m) => fill_at(f, m, mesh, t, p, x, y, n, span),
                             Src::Decal(fr, img, ch, tx) => fr.at(img, mesh, t, p, ch, tx[t]),
@@ -294,7 +440,7 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                                 let clip = buf.get("clip").map(|m| up.sample(m, 1, true, u, v, &mut tmp) * tmp[0] / 255.0).unwrap_or(1.0);
                                 let c = gen_at(g, ao, convex, concave, p, gen_span) * clip;
                                 let (col, r, m) = gen_values[j].unwrap();
-                                Texel { color: Some((col, c)), rough: Some((r, c)), metal: Some((m, c)), normal: None, height: None }
+                                Texel { color: Some((col, c)), emissive: None, rough: Some((r, c)), metal: Some((m, c)), normal: None, height: None, user: None, opacity: None }
                             }
                             Src::Pixels => {
                                 let mut te = Texel::default();
@@ -302,10 +448,13 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                                     let a = up.sample(px, stride(ch), false, u, v, &mut tmp);
                                     match ch.as_str() {
                                         "color" => te.color = Some(([tmp[0], tmp[1], tmp[2]], a)),
+                                        "emissive" => te.emissive = Some(([tmp[0], tmp[1], tmp[2]], a)),
                                         "rough" => te.rough = Some((tmp[0], a)),
                                         "metal" => te.metal = Some((tmp[0], a)),
                                         "normal" => te.normal = Some(([tmp[0], tmp[1], tmp[2]], a)),
                                         "height" => te.height = Some((tmp[0], a)),
+                                        "user" => te.user = Some((tmp[0], a)),
+                                        "opacity" => te.opacity = Some((tmp[0], a)),
                                         _ => {}
                                     }
                                 }
@@ -313,10 +462,15 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                             }
                         };
                         if !writes(l, "color") { te.color = None; }
+                        if !writes(l, "emissive") { te.emissive = None; }
                         if !writes(l, "rough") { te.rough = None; }
                         if !writes(l, "metal") { te.metal = None; }
                         if !writes(l, "normal") { te.normal = None; }
                         if !writes(l, "height") { te.height = None; }
+                        if !writes(l, "user") { te.user = None; }
+                        if !writes(l, "opacity") { te.opacity = None; }
+                        if let Some(lv) = &l.levels { apply_levels(&mut te, |v| lv.at(v)); }
+                        for f in &l.filters { apply_filter(&mut te, f); }
                         (te, l.opacity * mask)
                     })
                     .collect();
@@ -336,6 +490,47 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                 }
                 row.0[x] = col.map(|c| c.clamp(0.0, 255.0).round() as u8);
                 row.6[x] = any;
+                // emissive over black, additive by default (the editor's `DEFAULT_BLEND.emissive`)
+                if on("emissive") {
+                    let mut e = [0f32; 3];
+                    for (j, (te, op)) in texels.iter().enumerate() {
+                        if let Some((v, c)) = te.emissive {
+                            let a = c * op;
+                            if a <= 0.0 { continue; }
+                            let mode = blend_of(shown[j], "emissive");
+                            for k in 0..3 { let d = e[k] / 255.0; e[k] = (d + (blended(d, v[k] / 255.0, &mode) - d) * a) * 255.0; }
+                        }
+                    }
+                    row.7[x] = e.map(|c| c.clamp(0.0, 255.0).round() as u8);
+                }
+                // User: a spare grayscale map over black, like the editor's pass
+                if on("user") {
+                    let mut u = 0f32;
+                    for (j, (te, op)) in texels.iter().enumerate() {
+                        if let Some((v, c)) = te.user {
+                            let a = c * op;
+                            if a <= 0.0 { continue; }
+                            let mode = blend_of(shown[j], "user");
+                            let d = u / 255.0;
+                            u = (d + (blended(d, v / 255.0, &mode) - d) * a) * 255.0;
+                        }
+                    }
+                    row.8[x] = u.clamp(0.0, 255.0).round() as u8;
+                }
+                // Opacity: white = opaque, painted values replace it (the exported cut-out mask)
+                if on("opacity") {
+                    let mut o = 255f32;
+                    for (j, (te, op)) in texels.iter().enumerate() {
+                        if let Some((v, c)) = te.opacity {
+                            let a = c * op;
+                            if a <= 0.0 { continue; }
+                            let mode = blend_of(shown[j], "opacity");
+                            let d = o / 255.0;
+                            o = (d + (blended(d, v / 255.0, &mode) - d) * a) * 255.0;
+                        }
+                    }
+                    row.9[x] = o.clamp(0.0, 255.0).round() as u8;
+                }
                 for (ch, base, slot) in [("rough", 128.0, 1), ("metal", 0.0, 2)] {
                     let mut val: f32 = base;
                     if on(ch) {
@@ -381,14 +576,14 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
             row
         })
         .collect();
-    let mut out = Out { color: vec![], rough: vec![], metal: vec![], normal: vec![], height: vec![], ao: vec![], covered: vec![], owner };
+    let mut out = Out { color: vec![], emissive: vec![], rough: vec![], metal: vec![], normal: vec![], height: vec![], user: vec![], opacity: vec![], ao: vec![], covered: vec![], owner };
     for r in rows {
-        out.color.extend(r.0); out.rough.extend(r.1); out.metal.extend(r.2); out.normal.extend(r.3); out.height.extend(r.4); out.ao.extend(r.5); out.covered.extend(r.6);
+        out.color.extend(r.0); out.rough.extend(r.1); out.metal.extend(r.2); out.normal.extend(r.3); out.height.extend(r.4); out.ao.extend(r.5); out.covered.extend(r.6); out.emissive.extend(r.7); out.user.extend(r.8); out.opacity.extend(r.9);
     }
     out
 }
 
-fn stride(ch: &str) -> usize { if ch == "color" || ch == "normal" { 4 } else { 2 } }
+fn stride(ch: &str) -> usize { if ch == "color" || ch == "emissive" || ch == "normal" { 4 } else { 2 } }
 
 /// Carry the paint `p` texels out past its islands into the empty texture (paint.ts `bleed`): only texels off the
 /// surface are written, so a face left bare stays bare; two islands meeting in a gap stop halfway.
@@ -469,7 +664,8 @@ pub fn export(body: &[u8]) -> Result<Option<ExportDone>, String> {
         None => match rfd::FileDialog::new().set_title("Export textures into…").pick_folder() { Some(d) => d, None => return Ok(None) },
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let result = run(&req, &dir, pack.blobs.iter().find(|(k, _)| k == "fbx").map(|(_, v)| v.as_slice()));
+    let blob = |name: &str| pack.blobs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_slice());
+    let result = run(&req, &dir, blob("fbx"), blob("glb"));
     let result = result.map(|mut files| {
         // the maps and FBX are written either way: a Blender that is missing or fails is a warning, not a lost export
         let warning = match (&req.showcase, &req.fbx) {
@@ -522,7 +718,12 @@ fn showcase(dir: &Path, base: &str, fbx: &str, show: &serde_json::Value) -> Resu
 /// One set of maps (`prefix`-BaseColor.png and so on) for the preset: a part's own, or the atlas's.
 #[allow(clippy::too_many_arguments)]
 fn write_maps(dir: &Path, req: &ExportReq, out: &Out, n: usize, prefix: &str, channels: &[String], has_ao: bool, files: &mut Vec<String>) -> Result<(), String> {
+    // Per-map selection: only the requested maps go out. A .glb or a Blender-ready FBX names every map in its
+    // material, so those always write the full set.
+    let only = if req.glb.is_some() || req.fbx.is_some() || req.preset == "blender" { None } else { req.maps.as_deref() };
+    let wanted = |suffix: &str| only.is_none_or(|m| m.iter().any(|x| x == suffix));
     let mut write = |suffix: &str, ch: usize, f: &(dyn Fn(usize, &mut [u8]) + Sync)| -> Result<(), String> {
+        if !wanted(suffix) { return Ok(()); }
         let file = format!("{prefix}-{suffix}.png");
         png(&dir.join(&file), n, ch, f)?;
         files.push(file);
@@ -551,14 +752,56 @@ fn write_maps(dir: &Path, req: &ExportReq, out: &Out, n: usize, prefix: &str, ch
             if on("metal") { write("Metallic", 1, &|i, o| o[0] = out.metal[i])?; }
             if on("normal") { write("Normal", 3, &|i, o| o.copy_from_slice(&out.normal[i]))?; }
             if on("height") { write("Height", 1, &|i, o| o[0] = out.height[i])?; }
+            if on("emissive") { write("Emissive", 3, &|i, o| o.copy_from_slice(&out.emissive[i]))?; }
+            if on("user") { write("User", 1, &|i, o| o[0] = out.user[i])?; }
+            if on("opacity") { write("Opacity", 1, &|i, o| o[0] = out.opacity[i])?; }
             if has_ao { write("AmbientOcclusion", 1, &|i, o| o[0] = out.ao[i])?; }
             write("ORM", 3, &|i, o| o.copy_from_slice(&[out.ao[i], out.rough[i], out.metal[i]]))?;
         }
     }
+    // Opacity is the composite's coverage, an extra output channel (not a painted map): the generic set can write it,
+    // a .glb / Blender export cannot (its material does not name it).
+    if !on("opacity") && (req.preset.is_empty() || req.preset == "generic") && req.glb.is_none() && req.fbx.is_none()
+        && only.is_none_or(|m| m.iter().any(|x| x == "Opacity")) {
+        let file = format!("{prefix}-Opacity.png");
+        png(&dir.join(&file), n, 1, &|i: usize, o: &mut [u8]| o[0] = if out.covered[i] { 255 } else { 0 })?;
+        files.push(file);
+    }
     Ok(())
 }
 
-fn run(req: &ExportReq, dir: &Path, fbx: Option<&[u8]>) -> Result<Vec<String>, String> {
+/// The editor's .glb with every image it names by URI that sits in `dir` moved into its binary chunk (a buffer view
+/// each, `image/png`); an image whose file isn't there keeps its URI.
+pub fn embed_glb(dir: &Path, glb: &[u8]) -> Result<Vec<u8>, String> {
+    let word = |i: usize| glb.get(i..i + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).ok_or("a truncated .glb");
+    if word(0)? != 0x4654_6c67 { return Err("not a .glb".into()); }
+    let jl = word(12)?;
+    let mut json: serde_json::Value = serde_json::from_slice(glb.get(20..20 + jl).ok_or("a truncated .glb")?).map_err(|e| e.to_string())?;
+    let mut bin = if glb.len() > 28 + jl { glb[28 + jl..28 + jl + word(20 + jl)?].to_vec() } else { vec![] };
+    let mut views = json["bufferViews"].as_array().cloned().unwrap_or_default();
+    if let Some(images) = json["images"].as_array_mut() {
+        for img in images {
+            let Some(uri) = img["uri"].as_str() else { continue };
+            let Ok(data) = std::fs::read(dir.join(uri)) else { continue };
+            views.push(serde_json::json!({ "buffer": 0, "byteOffset": bin.len(), "byteLength": data.len() }));
+            bin.extend_from_slice(&data);
+            bin.resize(bin.len().div_ceil(4) * 4, 0);
+            *img = serde_json::json!({ "bufferView": views.len() - 1, "mimeType": "image/png", "name": uri });
+        }
+    }
+    json["bufferViews"] = views.into();
+    json["buffers"] = serde_json::json!([{ "byteLength": bin.len() }]);
+    let mut text = json.to_string().into_bytes();
+    text.resize(text.len().div_ceil(4) * 4, b' ');
+    let mut out = Vec::with_capacity(28 + text.len() + bin.len());
+    for w in [0x4654_6c67, 2, 28 + text.len() + bin.len(), text.len(), 0x4e4f_534a] { out.extend_from_slice(&(w as u32).to_le_bytes()); }
+    out.extend_from_slice(&text);
+    for w in [bin.len(), 0x004e_4942] { out.extend_from_slice(&(w as u32).to_le_bytes()); }
+    out.extend_from_slice(&bin);
+    Ok(out)
+}
+
+fn run(req: &ExportReq, dir: &Path, fbx: Option<&[u8]>, glb: Option<&[u8]>) -> Result<Vec<String>, String> {
     progress("Reading the project…");
     let project = load(Path::new(&req.project))?.pack;
     let doc: Doc = serde_json::from_str(&project.json).map_err(|e| format!("project document: {e}"))?;
@@ -626,8 +869,8 @@ fn run(req: &ExportReq, dir: &Path, fbx: Option<&[u8]>) -> Result<Vec<String>, S
                 Some(a) => {
                     for t in 0..n * n {
                         if out.owner[t] == layers::NONE || a.owner[t] != layers::NONE { continue; }
-                        a.color[t] = out.color[t]; a.rough[t] = out.rough[t]; a.metal[t] = out.metal[t]; a.normal[t] = out.normal[t];
-                        a.height[t] = out.height[t]; a.ao[t] = out.ao[t]; a.covered[t] = out.covered[t]; a.owner[t] = out.owner[t];
+                        a.color[t] = out.color[t]; a.emissive[t] = out.emissive[t]; a.rough[t] = out.rough[t]; a.metal[t] = out.metal[t]; a.normal[t] = out.normal[t];
+                        a.height[t] = out.height[t]; a.user[t] = out.user[t]; a.opacity[t] = out.opacity[t]; a.ao[t] = out.ao[t]; a.covered[t] = out.covered[t]; a.owner[t] = out.owner[t];
                     }
                 }
             }
@@ -649,6 +892,15 @@ fn run(req: &ExportReq, dir: &Path, fbx: Option<&[u8]>) -> Result<Vec<String>, S
         std::fs::write(dir.join(name), bytes).map_err(|e| e.to_string())?;
         files.push(name.clone());
     }
+    if let (Some(name), Some(bytes)) = (&req.glb, glb) {
+        progress("Packing the .glb…");
+        std::fs::write(dir.join(name), embed_glb(dir, bytes)?).map_err(|e| e.to_string())?;
+        // the maps are inside it: a glTF export is the one file (an FBX alongside still links the PNGs)
+        if req.fbx.is_none() {
+            for f in files.drain(..) { let _ = std::fs::remove_file(dir.join(f)); }
+        }
+        files.push(name.clone());
+    }
     Ok(files)
 }
 
@@ -656,6 +908,25 @@ fn run(req: &ExportReq, dir: &Path, fbx: Option<&[u8]>) -> Result<Vec<String>, S
 mod tests {
     use super::*;
     use crate::project::save;
+
+    /// The editor's `levelValue`: mid grey under a 0.6 input black point is 0, identity leaves it at 128.
+    #[test]
+    fn levels_match_the_editor() {
+        let cut = Levels { lo: 0.6, hi: 1.0, gamma: 1.0, out_lo: 0.0, out_hi: 1.0 };
+        assert_eq!(cut.at(128.0).round() as u8, 0);
+        let id = Levels { lo: 0.0, hi: 1.0, gamma: 1.0, out_lo: 0.0, out_hi: 1.0 };
+        assert_eq!(id.at(128.0).round() as u8, 128);
+        // filter stack: HSL +120° turns red green (paint.check.ts)
+        let hsl = Filter { kind: "hsl".into(), lo: 0.0, hi: 0.0, gamma: 0.0, out_lo: 0.0, out_hi: 0.0, hue: 120.0, sat: 1.0, light: 0.0, amount: 1.0 };
+        let o = hsl_apply([1.0, 0.0, 0.0], &hsl);
+        assert!((o[1] - 1.0).abs() < 1e-3 && o[0].abs() < 1e-3 && o[2].abs() < 1e-3, "hsl: {o:?}");
+        // contrast 2 around mid grey: 32 → 0, 224 → 255 (paint.check.ts)
+        let mut te = Texel::default();
+        te.color = Some(([32.0, 32.0, 32.0], 1.0));
+        let c = Filter { kind: "contrast".into(), lo: 0.0, hi: 0.0, gamma: 0.0, out_lo: 0.0, out_hi: 0.0, hue: 0.0, sat: 0.0, light: 0.0, amount: 2.0 };
+        apply_filter(&mut te, &c);
+        assert_eq!(te.color.unwrap().0[0], 0.0);
+    }
 
     /// A box's top (normal +z) meeting its side (+x) at a 90° edge: the same numbers as paint.check.ts's bevel block —
     /// a round bevel leans 30° at half the radius and nothing past it, a chamfer 45°, and a 100° threshold skips it.
@@ -882,6 +1153,91 @@ mod tests {
         let img = image::open(dir.join("a-BaseColor.png")).unwrap().to_rgb8();
         assert_eq!(img.get_pixel(128 / 4, 64).0, [220, 20, 20], "the left part on its half");
         assert_eq!(img.get_pixel(3 * 128 / 4, 64).0, [20, 200, 20], "the right part on its half");
+
+        // a .glb naming the maps by URI comes out with them inside; one not written keeps its URI
+        let json = br#"{"asset":{"version":"2.0"},"images":[{"uri":"a-BaseColor.png"},{"uri":"a-Missing.png"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":4}],"buffers":[{"byteLength":4}]}"#;
+        let mut glb = vec![];
+        let pad = json.len().div_ceil(4) * 4;
+        for w in [0x4654_6c67u32, 2, (28 + pad + 4) as u32, pad as u32, 0x4e4f_534a] { glb.extend(w.to_le_bytes()); }
+        glb.extend(json);
+        glb.resize(20 + pad, b' ');
+        for w in [4u32, 0x004e_4942] { glb.extend(w.to_le_bytes()); }
+        glb.extend([1, 2, 3, 4]);
+        let req = serde_json::json!({ "project": project.display().to_string(), "out": dir.display().to_string(), "size": 128, "base": "a", "atlas": true, "glb": "a.glb" });
+        let done = export(&Pack { json: req.to_string(), blobs: vec![("glb".into(), glb)] }.encode()).unwrap().unwrap();
+        assert!(done.files.iter().any(|f| f == "a.glb"), "{:?}", done.files);
+        let out = std::fs::read(dir.join("a.glb")).unwrap();
+        let word = |i: usize| u32::from_le_bytes(out[i..i + 4].try_into().unwrap()) as usize;
+        assert_eq!(word(8), out.len(), "the header's length is the file's");
+        let jl = word(12);
+        let j: serde_json::Value = serde_json::from_slice(&out[20..20 + jl]).unwrap();
+        let bin = &out[28 + jl..];
+        assert_eq!(&bin[..4], &[1, 2, 3, 4], "the mesh data stays first");
+        let v = &j["bufferViews"][j["images"][0]["bufferView"].as_u64().unwrap() as usize];
+        let at = v["byteOffset"].as_u64().unwrap() as usize;
+        assert_eq!(&bin[at..at + 8], b"\x89PNG\r\n\x1a\n", "the base colour is inside");
+        assert_eq!(done.files, ["a.glb"], "a glTF export is the one file");
+        assert!(!dir.join("a-ORM.png").exists(), "the embedded maps aren't left beside it");
+        assert!(image::load_from_memory(&bin[at..at + v["byteLength"].as_u64().unwrap() as usize]).is_ok(), "a whole PNG");
+        assert_eq!(j["images"][1]["uri"], "a-Missing.png");
+        assert_eq!(j["buffers"][0]["byteLength"].as_u64().unwrap() as usize, bin.len());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// The blend set and the mask levels: the same numbers as paint.check.ts, so the export cannot drift from the
+    /// editor (the GPU shader carries the same table, gpucomp.ts).
+    #[test]
+    fn blend_modes_and_mask_levels_match_the_editor() {
+        let (d, s) = (128.0 / 255.0, 64.0 / 255.0);
+        for (mode, want) in [
+            ("normal", 64.0), ("darken", 64.0), ("multiply", 32.0), ("color-burn", 0.0), ("linear-burn", 0.0),
+            ("lighten", 128.0), ("screen", 160.0), ("color-dodge", 171.0), ("add", 192.0), ("overlay", 65.0),
+            ("soft-light", 96.0), ("hard-light", 64.0), ("linear-light", 1.0), ("difference", 64.0),
+            ("exclusion", 128.0), ("subtract", 64.0),
+        ] {
+            let got = blended(d, s, mode) * 255.0;
+            assert!((got - want).abs() <= 1.5, "{mode}: {got} is not {want}");
+        }
+        let fx = |invert, white, gamma| MaskFx { invert, black: None, white, gamma };
+        assert_eq!(fx(false, Some(0.5), None).apply(128.0 / 255.0), 1.0);
+        assert!((fx(false, None, Some(2.0)).apply(128.0 / 255.0) - 0.251).abs() < 0.002);
+        assert_eq!(fx(true, None, None).apply(0.0), 1.0);
+        assert_eq!(fx(false, None, None).apply(0.4), 0.4);
+    }
+
+    /// Per-map export: only the asked-for maps are written, and a Blender-ready export (whose FBX links them) keeps
+    /// every map whatever the selection says.
+    #[test]
+    fn export_writes_only_the_maps_asked_for() {
+        let dir = std::env::temp_dir().join(format!("barista-export-maps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = Out { color: vec![[1, 2, 3]; 4], emissive: vec![[11, 12, 13]; 4], rough: vec![4; 4], metal: vec![5; 4], normal: vec![[6, 7, 8]; 4], height: vec![9; 4], user: vec![14; 4], opacity: vec![15; 4], ao: vec![10; 4], covered: vec![true; 4], owner: vec![] };
+        let channels: Vec<String> = ["normal", "height"].iter().map(|s| s.to_string()).collect();
+        let req: ExportReq = serde_json::from_value(serde_json::json!({
+            "project": "p", "out": null, "size": 4, "base": "p", "fbx": null, "glb": null, "showcase": null,
+            "maps": ["Normal", "Height"],
+        })).unwrap();
+        let mut files = vec![];
+        write_maps(&dir, &req, &out, 2, "T", &channels, false, &mut files).unwrap();
+        assert_eq!(files, ["T-Normal.png", "T-Height.png"]);
+        assert!(!dir.join("T-BaseColor.png").exists(), "a map not asked for is not written");
+        let blender: ExportReq = serde_json::from_value(serde_json::json!({
+            "project": "p", "out": null, "size": 4, "base": "p", "preset": "blender", "fbx": "p.fbx", "glb": null,
+            "showcase": null, "maps": ["Normal"],
+        })).unwrap();
+        let mut files = vec![];
+        write_maps(&dir, &blender, &out, 2, "B", &channels, false, &mut files).unwrap();
+        assert!(files.iter().any(|f| f == "B-BaseColor.png") && files.iter().any(|f| f == "B-ORM.png"), "the FBX's maps stay whole: {files:?}");
+        // Opacity is the coverage channel: generic set only, and only where asked (or by default there)
+        let opac: ExportReq = serde_json::from_value(serde_json::json!({
+            "project": "p", "out": null, "size": 4, "base": "p", "fbx": null, "glb": null, "showcase": null,
+            "preset": "generic", "maps": ["Opacity"],
+        })).unwrap();
+        let mut files = vec![];
+        write_maps(&dir, &opac, &out, 2, "O", &channels, false, &mut files).unwrap();
+        assert_eq!(files, ["O-Opacity.png"]);
+        let px = image::open(dir.join("O-Opacity.png")).unwrap().to_luma8();
+        assert_eq!(px.get_pixel(0, 0)[0], 255, "covered texels are white");
         std::fs::remove_dir_all(dir).ok();
     }
 }

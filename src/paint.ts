@@ -6,6 +6,7 @@
 // the texel density. A dab in the texture view is a plain circle of texels. Either way each texel takes a dab once
 // (the strongest weight), so triangle edges never show.
 import * as THREE from 'three';
+import { alphaAt, type AlphaPixels } from './brushAlphas.ts';
 import { MeshBVH } from 'three-mesh-bvh';
 import type { Baked, Surface } from './bake';
 import type { MapKind, MapPixels, MaterialPixels } from './materials';
@@ -13,14 +14,17 @@ import { uvShell } from './uvshell.ts';
 import { gpuComposite, gpuCompositeReady, MODES, type Group } from './gpucomp.ts';
 import { BEVEL, FILL_OUT, GENERATOR, TRIPLANAR, UVFILL, cellTable, gpuBake, gpuBakeReady, hashu, mapTexture, rows } from './gpubake.ts';
 
-export type Channel = 'color' | 'rough' | 'metal' | 'normal' | 'height';
+export type Channel = 'color' | 'emissive' | 'rough' | 'metal' | 'normal' | 'height' | 'user' | 'opacity';
 /** Each channel: its name, how many values a texel holds, and what shows where no layer paints. */
 export const CHANNELS: Record<Channel, { name: string; file: string; k: number; base: number[] }> = {
   color: { name: 'Base Color', file: 'BaseColor', k: 3, base: [188, 188, 188] }, // Substance's default, 0.5 linear
+  emissive: { name: 'Emissive', file: 'Emissive', k: 3, base: [0, 0, 0] },
   rough: { name: 'Roughness', file: 'Roughness', k: 1, base: [128] },
   metal: { name: 'Metallic', file: 'Metallic', k: 1, base: [0] },
   normal: { name: 'Normal', file: 'Normal', k: 3, base: [128, 128, 255] },
   height: { name: 'Height', file: 'Height', k: 1, base: [128] },
+  user: { name: 'User', file: 'User', k: 1, base: [0] },
+  opacity: { name: 'Opacity', file: 'Opacity', k: 1, base: [255] },
 };
 /** A fill layer's projection and material settings. `tiling` repeats per UV unit; `tiles` is how many
  *  times the material crosses the model for tri-planar, so it is independent of the document's units. */
@@ -112,15 +116,90 @@ export const RECT_OUTLINE: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1,
 /** How a layer combines with what is below it, per channel as Substance Painter holds it: the base colour, the
  *  roughness and the metallic each carry their own mode, so a grunge layer can multiply the colour and still lay its
  *  roughness on straight. Normals always compose with the whiteout blend (averaging one flattens the detail). */
-export type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'add';
+export type BlendMode = 'normal' | 'darken' | 'multiply' | 'color-burn' | 'linear-burn' | 'lighten' | 'screen' | 'color-dodge' | 'add'
+  | 'overlay' | 'soft-light' | 'hard-light' | 'linear-light' | 'difference' | 'exclusion' | 'subtract';
+/** The blend list, in Photoshop's / Substance's order (the UI reads this, so its labels cannot drift from the maths). */
+export const BLEND_MODES: { id: BlendMode; label: string }[] = [
+  { id: 'normal', label: 'Normal' },
+  { id: 'darken', label: 'Darken' },
+  { id: 'multiply', label: 'Multiply' },
+  { id: 'color-burn', label: 'Color Burn' },
+  { id: 'linear-burn', label: 'Linear Burn' },
+  { id: 'lighten', label: 'Lighten' },
+  { id: 'screen', label: 'Screen' },
+  { id: 'color-dodge', label: 'Color Dodge' },
+  { id: 'add', label: 'Add (Linear Dodge)' },
+  { id: 'overlay', label: 'Overlay' },
+  { id: 'soft-light', label: 'Soft Light' },
+  { id: 'hard-light', label: 'Hard Light' },
+  { id: 'linear-light', label: 'Linear Light' },
+  { id: 'difference', label: 'Difference' },
+  { id: 'exclusion', label: 'Exclusion' },
+  { id: 'subtract', label: 'Subtract' },
+];
 /** A channel's blend when the layer leaves it alone: Substance's defaults. Height adds (Linear Dodge, where mid grey
  *  is zero, so stacked detail grows instead of replacing the layer below); a new layer's normal map combines. */
-export const DEFAULT_BLEND: Record<Channel, BlendMode> = { color: 'normal', rough: 'normal', metal: 'normal', normal: 'normal', height: 'add' };
+export const DEFAULT_BLEND: Record<Channel, BlendMode> = { color: 'normal', emissive: 'add', rough: 'normal', metal: 'normal', normal: 'normal', height: 'add', user: 'normal', opacity: 'normal' };
 export const blendOf = (l: PaintLayer, ch: Channel): BlendMode => l.blend?.[ch] ?? DEFAULT_BLEND[ch];
+/** Non-destructive adjustments to a layer's mask, read wherever the mask is (the composite, the GPU passes and the
+ *  engine's export): `black` / `white` remap the input range, `gamma` bends the middle, `invert` swaps what the mask
+ *  hides and shows. The mask's own pixels are never rewritten, so a levels move can be taken back (or slid live). */
+export interface MaskFx { invert?: boolean; black?: number; white?: number; gamma?: number }
+/** A mask texel (0..255) after its adjustments, 0..1. An absent `maskFx` is the identity, and every reader of a mask
+ *  goes through here so the CPU, the GPU and the export cannot disagree. */
+export function maskValue(fx: MaskFx | undefined, m: number): number {
+  let v = m / 255;
+  if (fx) {
+    const b = fx.black ?? 0, w = fx.white ?? 1;
+    v = w > b ? (v - b) / (w - b) : v >= w ? 1 : 0;
+    v = Math.min(1, Math.max(0, v));
+    const g = fx.gamma ?? 1;
+    if (g !== 1) v = Math.pow(v, g);
+    if (fx.invert) v = 1 - v;
+  }
+  return v;
+}
+/** `maskFx` as the GPU's one vec4 (black, white, gamma, invert). */
+export const maskFx4 = (fx?: MaskFx): [number, number, number, number] => [fx?.black ?? 0, fx?.white ?? 1, fx?.gamma ?? 1, fx?.invert ? 1 : 0];
 /** A layer: per channel it paints, k values + coverage per texel (row 0 = v 0). A generator layer (`gen`) is a fill of
  *  one value per channel whose coverage the generator makes from the baked maps, again whenever its settings change.
  *  A fill layer (`fill`) holds a material; its pixels are the baked cache, and `mask` applies the layer. */
-export interface PaintLayer { id: number; name: string; visible: boolean; opacity: number; blend?: Partial<Record<Channel, BlendMode>>; px: Partial<Record<Channel, Uint8ClampedArray>>; gen?: Gen; fill?: Fill; decal?: Decal; bevel?: Bevel; mask?: Uint8Array; /** Per buffer, bumped when its pixels are written in place (a generator slider, a re-bake, a mask): a buffer's identity alone can't tell a save that its bytes moved. */ ver?: Partial<Record<Channel | 'mask' | 'clip', number>> }
+/** A layer folder: layers name it by `PaintLayer.folder`; its eye hides them all, collapse only folds the panel
+ *  rows (it is not a compositing group: opacity and blend stay per layer). */
+export interface Folder { id: string; name: string; visible: boolean; collapsed: boolean }
+/** A layer's non-destructive Levels: input black / white, gamma, output black / white (0..1). Applied to the layer's
+ *  content as it composites, never to its pixels, and to color, roughness, metallic and height (normals are not levelled). */
+export interface Levels { lo: number; hi: number; gamma: number; outLo: number; outHi: number }
+export const LEVELS_DEFAULT: Levels = { lo: 0, hi: 1, gamma: 1, outLo: 0, outHi: 1 };
+export function levelValue(fx: Levels, v: number): number {
+  const lo = Math.min(fx.lo, fx.hi - 1e-4), hi = Math.max(fx.hi, lo + 1e-4);
+  const x = Math.min(1, Math.max(0, (v / 255 - lo) / (hi - lo)));
+  const g = Math.pow(x, 1 / Math.max(0.01, fx.gamma));
+  return (fx.outLo + g * (fx.outHi - fx.outLo)) * 255;
+}
+/** A layer's filter stack entry: Levels on every channel, or Hue / Saturation / Lightness on colour only. The stack
+ *  runs in order over the layer's content as it composites (never over its pixels) — the filter list in the layer panel. */
+export type Filter = ({ kind: 'levels' } & Levels) | ({ kind: 'hsl' } & { hue: number; sat: number; light: number }) | ({ kind: 'contrast' } & { amount: number });
+export const filtersOf = (l: PaintLayer): Filter[] => l.filters ?? (l.levels ? [{ kind: 'levels', ...l.levels }] : []);
+function hslApply(rgb: number[], f: { hue: number; sat: number; light: number }): number[] {
+  const max = Math.max(rgb[0], rgb[1], rgb[2]), min = Math.min(rgb[0], rgb[1], rgb[2]), l = (max + min) / 2, d = max - min;
+  let h = 0, s = 0;
+  if (d > 1e-6) {
+    s = d / (1 - Math.abs(2 * l - 1) || 1);
+    if (max === rgb[0]) h = ((rgb[1] - rgb[2]) / d) % 6;
+    else if (max === rgb[1]) h = (rgb[2] - rgb[0]) / d + 2;
+    else h = (rgb[0] - rgb[1]) / d + 4;
+    h *= 60;
+  }
+  h = (h + f.hue) % 360;
+  if (h < 0) h += 360;
+  s = Math.min(1, Math.max(0, s * f.sat));
+  const ll = Math.min(1, Math.max(0, l + f.light));
+  const c = (1 - Math.abs(2 * ll - 1)) * s, hp = h / 60, x = c * (1 - Math.abs((hp % 2) - 1)), m = ll - c / 2;
+  const [r, g, b] = hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+export interface PaintLayer { id: number; name: string; visible: boolean; opacity: number; blend?: Partial<Record<Channel, BlendMode>>; px: Partial<Record<Channel, Uint8ClampedArray>>; gen?: Gen; fill?: Fill; decal?: Decal; bevel?: Bevel; mask?: Uint8Array; maskFx?: MaskFx; /** The folder this layer is filed under (its eye hides it with the rest). */ folder?: string; levels?: Levels; filters?: Filter[]; /** Per buffer, bumped when its pixels are written in place (a generator slider, a re-bake, a mask): a buffer's identity alone can't tell a save that its bytes moved. */ ver?: Partial<Record<Channel | 'mask' | 'clip', number>> }
 export type GenKind = 'edge' | 'dirt' | 'ao';
 /** A whole-part bevel faked in the normal map (Substance's / Blender's Bevel): within `radius` (world units) of an edge
  *  sharper than `angle` degrees the normal turns toward the face across it, so a hard-edged low poly shades rounded
@@ -131,12 +210,12 @@ export interface Bevel { radius: number; profile: 'round' | 'chamfer'; angle: nu
  *  `color` / `rough` / `metal` what it lays down; `clip` the selection it was made in. */
 export interface Gen { kind: GenKind; amount: number; soft: number; width: number; grunge: number; scale: number; color: string; rough: number; metal: number; clip: Uint8Array | null }
 /** `sel`: 0..255 per texel, null = no selection (paint goes anywhere). A new selection is always a new array. */
-interface State { channels: Channel[]; layers: PaintLayer[]; active: number; sel: Uint8Array | null; undoRect?: [number, number, number, number]; bytes?: number }
+interface State { channels: Channel[]; layers: PaintLayer[]; folders?: Folder[]; active: number; sel: Uint8Array | null; undoRect?: [number, number, number, number]; bytes?: number }
 /** The composite: `color` (sRGB) and `orm` (G roughness, B metallic, as three and glTF read them); `shade` darkens
  *  what's outside the selection; `normal` (tangent space, RGB) and `height` (R) are the extra PBR maps. */
-export interface TexSet extends State { size: number; color: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean }
+export interface TexSet extends State { size: number; color: THREE.DataTexture; emissive: THREE.DataTexture; user: THREE.DataTexture; opacity: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean }
 export type BrushTip = 'round' | 'square' | 'chalk' | 'spray' | 'ring';
-export interface Brush { radius: number; flow: number; hardness: number; erase: boolean; tip?: BrushTip; values: Partial<Record<Channel, number[]>> }
+export interface Brush { radius: number; flow: number; hardness: number; erase: boolean; tip?: BrushTip; values: Partial<Record<Channel, number[]>>; /** An image stamp (brushAlphas.ts): its coverage replaces the procedural tip. */ alpha?: AlphaPixels; /** The screen's right and up in world space, so an image stamp stays upright on screen (camera basis). */ basis?: [number, number, number, number, number, number]; /** Tip rotation and flattening in the screen plane. */ angle?: number; roundness?: number; /** Per-stamp scatter and size / flow jitter. */ scatter?: number; sizeJitter?: number; flowJitter?: number; /** Radial symmetry: `radial` copies (1 = off) turned about `radialAxis` through `center`. */ radial?: number; radialAxis?: number; center?: [number, number, number] }
 export type SelOp = 'set' | 'add' | 'sub';
 
 // keyed by the part's soup: a new model or a geometry edit starts a fresh set
@@ -162,7 +241,7 @@ export const hasSet = (soup: Float32Array): TexSet | undefined => sets.get(soup)
 export function setOf(soup: Float32Array, size: number): TexSet {
   let s = sets.get(soup);
   if (!s) {
-    s = { size, channels: ['color'], layers: [newLayer(1)], active: 0, sel: null, color: tex(size, true), orm: tex(size, false), shade: tex(size, false), normal: tex(size, false), height: tex(size, false), past: [], future: [], ver: 0 };
+    s = { size, channels: ['color'], layers: [newLayer(1)], folders: [], active: 0, sel: null, color: tex(size, true), emissive: tex(size, true), user: tex(size, false), opacity: tex(size, false), orm: tex(size, false), shade: tex(size, false), normal: tex(size, false), height: tex(size, false), past: [], future: [], ver: 0 };
     sets.set(soup, s);
     soups.set(s, soup);
     blank(s);
@@ -177,6 +256,9 @@ function blank(s: TexSet) {
     t.needsUpdate = true;
   };
   fill(s.color, CHANNELS.color.base);
+  fill(s.emissive, CHANNELS.emissive.base);
+  fill(s.user, CHANNELS.user.base);
+  fill(s.opacity, CHANNELS.opacity.base);
   fill(s.orm, [255, CHANNELS.rough.base[0], CHANNELS.metal.base[0]]);
   s.cov = new Uint8Array(s.size * s.size);
   stampTiles(s, 0, 0, s.size - 1, s.size - 1);
@@ -200,9 +282,9 @@ export function compSettled(s: TexSet) {
 /** The composite's maps as a project keeps them, under layer id 0: `comp_color` … `comp_cov`. */
 export const compMaps = (s: TexSet) => [
   ['comp_color', s.color.image.data, 4], ['comp_orm', s.orm.image.data, 4], ['comp_normal', s.normal.image.data, 4],
-  ['comp_height', s.height.image.data, 4], ['comp_cov', s.cov!, 1],
+  ['comp_height', s.height.image.data, 4], ['comp_emissive', s.emissive.image.data, 4], ['comp_user', s.user.image.data, 4], ['comp_opacity', s.opacity.image.data, 4], ['comp_cov', s.cov!, 1],
 ] as [CompMap, Uint8Array | Uint8ClampedArray, number][];
-export type CompMap = 'comp_color' | 'comp_orm' | 'comp_normal' | 'comp_height' | 'comp_cov';
+export type CompMap = 'comp_color' | 'comp_orm' | 'comp_normal' | 'comp_height' | 'comp_emissive' | 'comp_user' | 'comp_opacity' | 'comp_cov';
 
 /** Free a set's textures and forget it: nothing will draw it again (the document it belongs to was replaced). A
  *  WebGL texture is only released by `dispose()`, never by its object being garbage collected. */
@@ -212,7 +294,7 @@ export function disposeSet(s: TexSet) {
   if (soup && sets.get(soup) === s) sets.delete(soup);
   // the preview texture belongs to gpupaint's render target, which `gpuFinish()` disposes
   s.preview = undefined;
-  for (const t of [s.color, s.orm, s.shade, s.normal, s.height, s.aoTex]) t?.dispose();
+  for (const t of [s.color, s.emissive, s.user, s.opacity, s.orm, s.shade, s.normal, s.height, s.aoTex]) t?.dispose();
   s.bake = undefined;
 }
 
@@ -236,7 +318,7 @@ function touch(l: PaintLayer | null | undefined, what: Channel | 'mask' | 'clip'
 }
 /** A layer's stack entry as a project file keeps it (project.ts): everything but the pixels, which go as tiles. */
 export type SavedLayer = Omit<PaintLayer, 'px' | 'mask' | 'gen' | 'ver'> & { gen?: Omit<Gen, 'clip'> & { clip: boolean }; mask: boolean; px: Channel[] };
-export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean }
+export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean }
 export const PAINT_TILE = 256;
 /** `px` (n × n texels of `stride` bytes) as tiles of PAINT_TILE² texels, row by row; tiles whose last byte per texel (the
  *  coverage, or the whole value for a 1-byte mask) is 0 everywhere are left out. A sparse layer (a decal's footprint, a
@@ -273,6 +355,7 @@ export function fromTiles<T extends Uint8Array | Uint8ClampedArray>(into: T, n: 
 export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: number, what: Channel | 'mask' | 'clip' | 'sel' | CompMap, stride: number) => Uint8Array) {
   const s = setOf(soup, saved.size);
   s.channels = saved.channels;
+  s.folders = saved.folders ? saved.folders.map((f) => ({ ...f })) : [];
   s.layers = saved.layers.map(({ px, mask, gen, ...l }) => ({
     ...l,
     px: Object.fromEntries(px.map((ch) => [ch, new Uint8ClampedArray(pixels(l.id, ch, CHANNELS[ch].k + 1).buffer)])),
@@ -288,8 +371,8 @@ export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: num
   // an older file may hold a decal under a material layer: its saved composite is of that order, so lay it again
   if (decalsLast(s)) saved = { ...saved, comp: undefined };
   if (saved.comp) {
-    const [col, orm, nrm, hgt] = [s.color, s.orm, s.normal, s.height];
-    for (const [t, what] of [[col, 'comp_color'], [orm, 'comp_orm'], [nrm, 'comp_normal'], [hgt, 'comp_height']] as const) {
+    const [col, em, usr, op, orm, nrm, hgt] = [s.color, s.emissive, s.user, s.opacity, s.orm, s.normal, s.height];
+    for (const [t, what] of [[col, 'comp_color'], [em, 'comp_emissive'], [usr, 'comp_user'], [op, 'comp_opacity'], [orm, 'comp_orm'], [nrm, 'comp_normal'], [hgt, 'comp_height']] as const) {
       t.image.data = new Uint8ClampedArray(pixels(0, what, 4).buffer);
       t.needsUpdate = true;
     }
@@ -316,7 +399,7 @@ export function saveSet(s: TexSet): { saved: SavedSet; buffers: { id: number; wh
   });
   // the selection is document state (Photoshop's): saving it with the paint keeps it across a reopen
   if (s.sel) buffers.push({ id: 0, what: 'sel', px: s.sel, stride: 1, ver: 0 });
-  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, ...(s.sel ? { sel: true } : {}) }, buffers };
+  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, folders: s.folders ? [...s.folders] : [], ...(s.sel ? { sel: true } : {}) }, buffers };
 }
 
 /** Move a set to another resolution: every layer, the selection and the composite are resampled nearest (a hard
@@ -351,8 +434,11 @@ export function resize(s: TexSet, size: number) {
   if (s.sel) s.sel = mapMask(s.sel);
   s.size = m;
   // the old size's textures are replaced outright: three keeps their GPU memory until they are disposed
-  const old = [s.color, s.orm, s.shade, s.normal, s.height, s.aoTex];
+  const old = [s.color, s.emissive, s.user, s.opacity, s.orm, s.shade, s.normal, s.height, s.aoTex];
   s.color = tex(m, true);
+  s.emissive = tex(m, true);
+  s.user = tex(m, false);
+  s.opacity = tex(m, false);
   s.orm = tex(m, false);
   s.shade = tex(m, false);
   s.normal = tex(m, false);
@@ -373,7 +459,7 @@ export function resize(s: TexSet, size: number) {
 /** A texel rectangle: x0, y0, x1, y1, inclusive. */
 export type TexRect = [number, number, number, number];
 type Rect = TexRect;
-const snapshot = (s: TexSet): State => ({ channels: [...s.channels], layers: s.layers.map((l) => ({ ...l, px: { ...l.px }, mask: l.mask?.slice() })), active: s.active, sel: s.sel, undoRect: undefined });
+const snapshot = (s: TexSet): State => ({ channels: [...s.channels], layers: s.layers.map((l) => ({ ...l, px: { ...l.px }, mask: l.mask?.slice() })), folders: s.folders?.map((f) => ({ ...f })), active: s.active, sel: s.sel, undoRect: undefined });
 /** Most memory one set's undo steps may hold. */
 const UNDO_BYTES = 256 << 20;
 /** Keep the set as it is, for one undo step. Copy on write: the layers' buffers are shared with the step, and the
@@ -393,7 +479,7 @@ export function keep(s: TexSet) {
 /** A selection change only moves the mask: its step can share the layers instead of copying every buffer of every
  *  visible part (island picks are document-wide), which at 4K was hundreds of megabytes per click. */
 export function keepSelection(s: TexSet) {
-  s.past.push({ channels: s.channels, layers: s.layers.slice(), active: s.active, sel: s.sel, undoRect: undefined });
+  s.past.push({ channels: s.channels, layers: s.layers.slice(), folders: s.folders, active: s.active, sel: s.sel, undoRect: undefined });
   if (s.past.length > 20) s.past.shift();
   s.future.length = 0;
 }
@@ -498,13 +584,29 @@ export function setUndoRect(s: TexSet, rect: Rect) {
   if (h) h.undoRect = rect;
 }
 
-/** A layer's blend, on 0..1 values, before the layer's alpha is applied. */
+/** A layer's blend, on 0..1 values, before the layer's alpha is applied. Photoshop's / Painter's set, and the same
+ *  maths as the GPU shader (gpucomp.ts) and the engine's export (texture/mod.rs `blended`). */
 function blended(dst: number, src: number, mode: BlendMode) {
-  if (mode === 'multiply') return dst * src;
-  if (mode === 'screen') return 1 - (1 - dst) * (1 - src);
-  if (mode === 'overlay') return dst < 0.5 ? 2 * dst * src : 1 - 2 * (1 - dst) * (1 - src);
-  if (mode === 'add') return Math.min(1, dst + src);
-  return src;
+  switch (mode) {
+    case 'darken': return Math.min(dst, src);
+    case 'multiply': return dst * src;
+    case 'color-burn': return src <= 0 ? 0 : 1 - Math.min(1, (1 - dst) / src);
+    case 'linear-burn': return Math.max(0, dst + src - 1);
+    case 'lighten': return Math.max(dst, src);
+    case 'screen': return 1 - (1 - dst) * (1 - src);
+    case 'color-dodge': return dst <= 0 ? 0 : src >= 1 ? 1 : Math.min(1, dst / (1 - src));
+    case 'add': return Math.min(1, dst + src);
+    case 'overlay': return dst < 0.5 ? 2 * dst * src : 1 - 2 * (1 - dst) * (1 - src);
+    // W3C's soft light: a gentle S-curve, linear near black and a square root above a quarter
+    case 'soft-light': return src <= 0.5 ? dst - (1 - 2 * src) * dst * (1 - dst)
+      : dst + (2 * src - 1) * ((dst <= 0.25 ? ((16 * dst - 12) * dst + 4) * dst : Math.sqrt(dst)) - dst);
+    case 'hard-light': return src < 0.5 ? 2 * dst * src : 1 - 2 * (1 - dst) * (1 - src);
+    case 'linear-light': return Math.min(1, Math.max(0, dst + 2 * src - 1));
+    case 'difference': return Math.abs(dst - src);
+    case 'exclusion': return dst + src - 2 * dst * src;
+    case 'subtract': return Math.max(0, dst - src);
+    default: return src;
+  }
 }
 /** Height is signed data around mid grey: `add` (Substance's Linear Dodge) grows the detail instead of clipping a
  *  plain sum, so a bright ridge and a dark groove both survive the stack. */
@@ -515,6 +617,9 @@ function blendedHeight(dst: number, src: number, mode: BlendMode) {
 /** Decals always paint on top of the material stack: move any decal layer below a non-decal one up to the top (in
  *  its own order), keeping the active layer the same layer. True when it moved anything. The engine's export sorts
  *  the same way. */
+/** Does this layer paint? Its own eye and opacity, and its folder's eye when it has one. */
+export const layerOn = (s: { layers: PaintLayer[]; folders?: Folder[] }, l: PaintLayer) =>
+  l.visible && l.opacity > 0 && !(l.folder && s.folders?.some((f) => f.id === l.folder && !f.visible));
 export function decalsLast(s: { layers: PaintLayer[]; active: number }) {
   const first = s.layers.findIndex((l) => l.decal);
   if (first < 0 || s.layers.slice(first).every((l) => l.decal)) return false;
@@ -533,8 +638,8 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
   // a stack whose decals are not all on top (an add above a mark, an older project): put them back, then lay all of it
   if (decalsLast(s)) { x0 = y0 = 0; x1 = y1 = s.size - 1; only = undefined; }
   const n = s.size, col = s.color.image.data as Uint8ClampedArray, orm = s.orm.image.data as Uint8ClampedArray;
-  const nrm = s.normal.image.data as Uint8ClampedArray, hgt = s.height.image.data as Uint8ClampedArray;
-  const shown = s.layers.filter((l) => l.visible && l.opacity > 0);
+  const nrm = s.normal.image.data as Uint8ClampedArray, hgt = s.height.image.data as Uint8ClampedArray, em = s.emissive.image.data as Uint8ClampedArray, us = s.user.image.data as Uint8ClampedArray, op = s.opacity.image.data as Uint8ClampedArray;
+  const shown = s.layers.filter((l) => layerOn(s, l));
   const v = [0, 0, 0], cov = (s.cov ??= new Uint8Array(n * n));
   const want = (ch: Channel) => !only || only.includes(ch);
   // A fill or decal layer writes only the channels it was baked for; a paint or generator layer writes whatever it has.
@@ -547,8 +652,8 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
   // A box this size or more goes to the GPU (gpucomp.ts): the same blends as shader passes, read back into the arrays
   // below. A dab's box stays here, where a readback would cost more than it saves.
   let done = false;
-  if ((x1 - x0 + 1) * (y1 - y0 + 1) >= GPU_MIN && gpuCompositeReady(n)) {
-    const stackOf = (ch: Channel, stride: 2 | 4) => shown.flatMap((l) => (writes(l, ch) && l.px[ch] ? [{ px: l.px[ch]!, stride, op: l.opacity, mask: l.mask, mode: MODES[blendOf(l, ch)] ?? 0 }] : []));
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) >= GPU_MIN && gpuCompositeReady(n) && !s.channels.includes('emissive') && !s.channels.includes('user') && !s.channels.includes('opacity') && !shown.some((l) => filtersOf(l).length > 0)) {
+    const stackOf = (ch: Channel, stride: 2 | 4) => shown.flatMap((l) => (writes(l, ch) && l.px[ch] ? [{ px: l.px[ch]!, stride, op: l.opacity, mask: l.mask, fx: maskFx4(l.maskFx), mode: MODES[blendOf(l, ch)] ?? 0 }] : []));
     const groups: Group[] = [];
     for (const ch of ['color', 'rough', 'metal'] as Channel[]) if (want(ch)) {
       groups.push({ ch, kind: ch === 'color' ? 0 : 1, base: CHANNELS[ch].base.map((b) => b / 255), layers: s.channels.includes(ch) ? stackOf(ch, ch === 'color' ? 4 : 2) : [] });
@@ -572,18 +677,25 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
   if (!done) for (const ch of ['color', 'rough', 'metal'] as Channel[]) {
     if (!want(ch)) continue;
     const { k, base } = CHANNELS[ch], on = s.channels.includes(ch);
-    const stack = shown.flatMap((l) => (writes(l, ch) && l.px[ch] ? [[l.px[ch]!, l.opacity, l.mask, blendOf(l, ch)] as const] : []));
+    const stack = shown.flatMap((l) => (writes(l, ch) && l.px[ch] ? [[l.px[ch]!, l.opacity, l.mask, l.maskFx, blendOf(l, ch), filtersOf(l)] as const] : []));
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const i = y * n + x;
       for (let c = 0; c < k; c++) v[c] = base[c];
       let any = false;
-      if (on) for (const [px, op, mask, mode] of stack) {
-        const a = (px[i * (k + 1) + k] / 255) * op * (mask ? mask[i] / 255 : 1);
+      if (on) for (const [px, op, mask, mfx, mode, fs] of stack) {
+        const a = (px[i * (k + 1) + k] / 255) * op * (mask ? maskValue(mfx, mask[i]) : 1);
         if (a > 0) {
           any = true;
+          const src = [0, 0, 0];
+          for (let c = 0; c < k; c++) src[c] = px[i * (k + 1) + c] / 255;
+          for (const f of fs) {
+            if (f.kind === 'levels') for (let c = 0; c < k; c++) src[c] = levelValue(f, src[c] * 255) / 255;
+            else if (f.kind === 'contrast') for (let c = 0; c < k; c++) src[c] = Math.min(1, Math.max(0, (src[c] - 0.5) * f.amount + 0.5));
+            else if (k === 3) { const o = hslApply(src, f); src[0] = o[0]; src[1] = o[1]; src[2] = o[2]; }
+          }
           for (let c = 0; c < k; c++) {
-            const d = v[c] / 255, sv = px[i * (k + 1) + c] / 255;
-            v[c] = (d + (blended(d, sv, mode) - d) * a) * 255;
+            const d = v[c] / 255;
+            v[c] = (d + (blended(d, src[c], mode) - d) * a) * 255;
           }
         }
       }
@@ -591,15 +703,77 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
       else { orm[i * 4] = 255; orm[i * 4 + (ch === 'rough' ? 1 : 2)] = v[0]; orm[i * 4 + 3] = 255; }
     }
   }
+  // Emissive: its own RGB map over black, additive by default (a glowing layer adds light; it does not cover it).
+  if (!done && s.channels.includes('emissive') && want('emissive')) {
+    const estack = shown.flatMap((l) => (writes(l, 'emissive') && l.px.emissive ? [[l.px.emissive, l.opacity, l.mask, l.maskFx, blendOf(l, 'emissive'), filtersOf(l)] as const] : []));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * n + x, ev = [0, 0, 0];
+      for (const [px, op, mask, mfx, mode, fs] of estack) {
+        const a = (px[i * 4 + 3] / 255) * op * (mask ? maskValue(mfx, mask[i]) : 1);
+        if (a <= 0) continue;
+        const src = [px[i * 4] / 255, px[i * 4 + 1] / 255, px[i * 4 + 2] / 255];
+        for (const f of fs) {
+          if (f.kind === 'levels') for (let c = 0; c < 3; c++) src[c] = levelValue(f, src[c] * 255) / 255;
+          else if (f.kind === 'contrast') for (let c = 0; c < 3; c++) src[c] = Math.min(1, Math.max(0, (src[c] - 0.5) * f.amount + 0.5));
+          else { const o = hslApply(src, f); src[0] = o[0]; src[1] = o[1]; src[2] = o[2]; }
+        }
+        for (let c = 0; c < 3; c++) {
+          const d = ev[c] / 255;
+          ev[c] = (d + (blended(d, src[c], mode) - d) * a) * 255;
+        }
+      }
+      em[i * 4] = ev[0]; em[i * 4 + 1] = ev[1]; em[i * 4 + 2] = ev[2]; em[i * 4 + 3] = 255;
+    }
+  }
+  // User: a spare grayscale map (custom masks, decal channels, anything the engine reads by name).
+  if (!done && s.channels.includes('user') && want('user')) {
+    const ustack = shown.flatMap((l) => (writes(l, 'user') && l.px.user ? [[l.px.user, l.opacity, l.mask, l.maskFx, blendOf(l, 'user'), filtersOf(l)] as const] : []));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * n + x;
+      let u = 0;
+      for (const [px, op, mask, mfx, mode, fs] of ustack) {
+        const a = (px[i * 2 + 1] / 255) * op * (mask ? maskValue(mfx, mask[i]) : 1);
+        if (a <= 0) continue;
+        let sv = px[i * 2] / 255;
+        for (const f of fs) {
+          if (f.kind === 'levels') sv = levelValue(f, sv * 255) / 255;
+          else if (f.kind === 'contrast') sv = Math.min(1, Math.max(0, (sv - 0.5) * f.amount + 0.5));
+        }
+        const d = u / 255;
+        u = (d + (blended(d, sv, mode) - d) * a) * 255;
+      }
+      us[i * 4] = us[i * 4 + 1] = us[i * 4 + 2] = u; us[i * 4 + 3] = 255;
+    }
+  }
+  // Opacity: white = opaque, black = cut out (the exported alpha mask).
+  if (!done && s.channels.includes('opacity') && want('opacity')) {
+    const ost = shown.flatMap((l) => (writes(l, 'opacity') && l.px.opacity ? [[l.px.opacity, l.opacity, l.mask, l.maskFx, blendOf(l, 'opacity'), filtersOf(l)] as const] : []));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * n + x;
+      let v = CHANNELS.opacity.base[0];
+      for (const [px, lOp, mask, mfx, mode, fs] of ost) {
+        const a = (px[i * 2 + 1] / 255) * lOp * (mask ? maskValue(mfx, mask[i]) : 1);
+        if (a <= 0) continue;
+        let sv = px[i * 2] / 255;
+        for (const f of fs) {
+          if (f.kind === 'levels') sv = levelValue(f, sv * 255) / 255;
+          else if (f.kind === 'contrast') sv = Math.min(1, Math.max(0, (sv - 0.5) * f.amount + 0.5));
+        }
+        const d = v / 255;
+        v = (d + (blended(d, sv, mode) - d) * a) * 255;
+      }
+      op[i * 4] = op[i * 4 + 1] = op[i * 4 + 2] = v; op[i * 4 + 3] = 255;
+    }
+  }
   // Normals compose with a whiteout blend, never a plain average: averaging flattens the detail.
-  const nstack = nOn && !done ? shown.flatMap((l) => (writes(l, 'normal') && l.px.normal ? [[l.px.normal, l.opacity, l.mask] as const] : [])) : [];
-  const hstack = hOn && !done ? shown.flatMap((l) => (writes(l, 'height') && l.px.height ? [[l.px.height, l.opacity, l.mask, blendOf(l, 'height')] as const] : [])) : [];
+  const nstack = nOn && !done ? shown.flatMap((l) => (writes(l, 'normal') && l.px.normal ? [[l.px.normal, l.opacity, l.mask, l.maskFx] as const] : [])) : [];
+  const hstack = hOn && !done ? shown.flatMap((l) => (writes(l, 'height') && l.px.height ? [[l.px.height, l.opacity, l.mask, l.maskFx, blendOf(l, 'height'), filtersOf(l)] as const] : [])) : [];
   if (!done && (nOn || hOn)) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * n + x;
     if (nOn) {
       let nx = 0, ny = 0, nz = 1;
-      for (const [px, op, mask] of nstack) {
-        const a = (px[i * 4 + 3] / 255) * op * (mask ? mask[i] / 255 : 1);
+      for (const [px, op, mask, fx] of nstack) {
+        const a = (px[i * 4 + 3] / 255) * op * (mask ? maskValue(fx, mask[i]) : 1);
         if (a <= 0) continue;
         const dx = px[i * 4] / 127.5 - 1, dy = px[i * 4 + 1] / 127.5 - 1, dz = px[i * 4 + 2] / 127.5 - 1;
         let rx = nx + dx, ry = ny + dy, rz = nz * dz;
@@ -613,9 +787,17 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
     }
     if (hOn) {
       let h = 128;
-      for (const [px, op, mask, mode] of hstack) {
-        const a = (px[i * 2 + 1] / 255) * op * (mask ? mask[i] / 255 : 1);
-        if (a > 0) { const d = h / 255, sv = px[i * 2] / 255; h = (d + (blendedHeight(d, sv, mode) - d) * a) * 255; }
+      for (const [px, op, mask, fx, mode, fs] of hstack) {
+        const a = (px[i * 2 + 1] / 255) * op * (mask ? maskValue(fx, mask[i]) : 1);
+        if (a > 0) {
+          const d = h / 255;
+          let sv = px[i * 2] / 255;
+          for (const f of fs) {
+            if (f.kind === 'levels') sv = levelValue(f, sv * 255) / 255;
+            else if (f.kind === 'contrast') sv = Math.min(1, Math.max(0, (sv - 0.5) * f.amount + 0.5));
+          }
+          h = (d + (blendedHeight(d, sv, mode) - d) * a) * 255;
+        }
       }
       hgt[i * 4] = hgt[i * 4 + 1] = hgt[i * 4 + 2] = h; hgt[i * 4 + 3] = 255;
     }
@@ -630,6 +812,9 @@ export function composite(s: TexSet, x0 = 0, y0 = 0, x1 = s.size - 1, y1 = s.siz
     for (let y = y0; y <= y1; y++) t.addUpdateRange((y * n + x0) * 4, (x1 - x0 + 1) * 4);
   };
   if (want('color')) mark(s.color);
+  if (want('emissive')) mark(s.emissive);
+  if (want('user')) mark(s.user);
+  if (want('opacity')) mark(s.opacity);
   if (want('rough') || want('metal')) mark(s.orm);
   if (want('normal')) mark(s.normal);
   if (want('height')) mark(s.height);
@@ -666,7 +851,7 @@ export function bleedAll(s: TexSet) {
 function covered(s: TexSet, i: number) {
   if (s.cov) return s.cov[i] > 0;
   for (const l of s.layers) {
-    if (!l.visible || l.opacity <= 0) continue;
+    if (!layerOn(s, l)) continue;
     for (const ch of s.channels) {
       const px = l.px[ch];
       if (px && px[i * (CHANNELS[ch].k + 1) + CHANNELS[ch].k] > 0 && (!l.mask || l.mask[i] > 0)) return true;
@@ -974,14 +1159,61 @@ function brushClip(n: number, pos: ArrayLike<number>, uvs: ArrayLike<number>, t:
   if (rad > n * 2) return undefined;
   return [Math.floor(cx - rad), Math.floor(cy - rad), Math.ceil(cx + rad), Math.ceil(cy + rad)];
 }
-/** One dab of the brush at world point `at`. */
+/** `at` turned by `angle` about the axis through `center` (0 = X, 1 = Y, 2 = Z). */
+function radialPoint(at: number[], center: number[], axis: number, angle: number): [number, number, number] {
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const dx = at[0] - center[0], dy = at[1] - center[1], dz = at[2] - center[2];
+  if (axis === 0) return [at[0], center[1] + dy * ca - dz * sa, center[2] + dy * sa + dz * ca];
+  if (axis === 2) return [center[0] + dx * ca - dy * sa, center[1] + dx * sa + dy * ca, at[2]];
+  return [center[0] + dx * ca + dz * sa, at[1], center[2] - dx * sa + dz * ca];
+}
+const radialCopies = (b: Brush) => Math.min(16, Math.max(1, Math.round(b.radial ?? 1)));
+
+/** One dab of the brush at world point `at`, plus its radial copies when the brush turns them about `center`. */
 export function dab(s: TexSet, pos: ArrayLike<number>, uvs: ArrayLike<number>, at: number[], b: Brush, uv?: [number, number], batch = false) {
   ensureShell(s, uvs);
   ready(s.size);
-  const [px, py, pz] = at, r = b.radius, hard = Math.min(0.99, b.hardness);
-  forNear(pos, px, py, pz, r, (t) => raster(s.size, pos, uvs, t, (x, y, z) => tipAlpha(b.tip, (x - px) / r, (y - py) / r, (z - pz) / r, x, y, z, r, b.flow, hard)));
+  const copies = radialCopies(b);
+  if (copies === 1) stampDab(s, pos, uvs, at, b);
+  else {
+    const c = b.center ?? [0, 0, 0], axis = b.radialAxis ?? 1;
+    for (let k = 0; k < copies; k++) stampDab(s, pos, uvs, radialPoint(at, c, axis, (k / copies) * Math.PI * 2), b);
+  }
   lay(s, b, !batch);
 }
+/** One stamp at one point: scatter / jitter move and weaken it per stamp, so a stroke of one brush never repeats. */
+function stampDab(s: TexSet, pos: ArrayLike<number>, uvs: ArrayLike<number>, at: number[], b: Brush) {
+  const [px, py, pz] = at, sc = b.scatter ?? 0;
+  const sa = Math.random() * Math.PI * 2, sr = sc > 0 ? Math.sqrt(Math.random()) * sc * b.radius * 0.7 : 0;
+  const cx = px + Math.cos(sa) * sr, cy = py + Math.sin(sa) * sr, cz = pz + (sc > 0 ? (Math.random() * 2 - 1) * sr * 0.6 : 0);
+  const r = b.radius * (1 - (b.sizeJitter ?? 0) * Math.random() * 0.75);
+  const flow = b.flow * (1 - (b.flowJitter ?? 0) * Math.random() * 0.75);
+  forNear(pos, cx, cy, cz, r * (1 + sc * 0.75), (t) => raster(s.size, pos, uvs, t, (x, y, z) => dabCover(b, x - cx, y - cy, z - cz, x, y, z, r, flow)));
+}
+/** One texel's coverage in a dab: the alpha stamp when the brush has one (screen-aligned by `basis`), else the tip.
+ *  The tip is turned by the brush's angle and flattened across it by its roundness, both in the screen plane. */
+function dabCover(b: Brush, dx: number, dy: number, dz: number, x: number, y: number, z: number, r: number, flow: number) {
+  const angle = (b.angle ?? 0) * Math.PI / 180, round = Math.max(0.05, Math.min(1, b.roundness ?? 1));
+  if (b.alpha || angle !== 0 || round !== 1) {
+    const [rx, ry, rz, ux, uy, uz] = b.basis ?? [1, 0, 0, 0, 1, 0];
+    const du = dx * rx + dy * ry + dz * rz, dv = -(dx * ux + dy * uy + dz * uz);
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const u = (du * ca + dv * sa) / r, v = (-du * sa + dv * ca) / (r * round);
+    if (b.alpha) return alphaAt(b.alpha, u * 0.5 + 0.5, v * 0.5 + 0.5) * flow;
+    return tipAlpha(b.tip, u, v, 0, x, y, z, r, flow, Math.min(0.99, b.hardness));
+  }
+  return tipAlpha(b.tip, dx / r, dy / r, dz / r, x, y, z, r, flow, Math.min(0.99, b.hardness));
+}
+/** One texel's coverage in a texture-view dab: the alpha stamp across the dab's circle, else the tip. */
+function dabCoverUV(b: Brush, dx: number, dy: number, r: number, x: number, y: number, flow: number) {
+  const angle = (b.angle ?? 0) * Math.PI / 180, round = Math.max(0.05, Math.min(1, b.roundness ?? 1));
+  const ca = Math.cos(angle), sa = Math.sin(angle);
+  const u = (dx * ca + dy * sa) / r, v = (-dx * sa + dy * ca) / (r * round);
+  if (b.alpha) return alphaAt(b.alpha, u * 0.5 + 0.5, v * 0.5 + 0.5) * flow;
+  if (angle !== 0 || round !== 1) return tipAlpha(b.tip, u, v, 0, x, y, 0, r, flow, Math.min(0.99, b.hardness));
+  return tipAlpha(b.tip, dx / r, dy / r, 0, x, y, 0, r, flow, Math.min(0.99, b.hardness));
+}
+
 const grain = (x: number, y: number, z: number) => { const n = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return n - Math.floor(n); };
 /** A brush dab's coverage at local offset (dx, dy, dz) / radius: round or square silhouette, then chalk, spray or ring. */
 function tipAlpha(tip: BrushTip | undefined, dx: number, dy: number, dz: number, wx: number, wy: number, wz: number, r: number, flow: number, hard: number) {
@@ -994,14 +1226,26 @@ function tipAlpha(tip: BrushTip | undefined, dx: number, dy: number, dz: number,
   return a * flow;
 }
 
-/** One dab in the texture view: a circle `r` texels round UV (u, v). */
+/** One dab in the texture view: a circle `r` texels round UV (u, v), scattered / jittered like a world dab, with its
+ *  radial copies turned about the texture's middle. */
 export function dabUV(s: TexSet, u: number, v: number, r: number, b: Brush, batch = false) {
   ready(s.size);
-  const n = s.size, cx = u * n, cy = v * n, hard = Math.min(0.99, b.hardness);
-  for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(n - 1, Math.ceil(cy + r)); y++)
-    for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(n - 1, Math.ceil(cx + r)); x++)
-      mark(y * n + x, tipAlpha(b.tip, (x + 0.5 - cx) / r, (y + 0.5 - cy) / r, 0, x, y, 0, r, b.flow, hard));
+  const copies = radialCopies(b);
+  for (let k = 0; k < copies; k++) {
+    const a = copies === 1 ? 0 : (k / copies) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    stampDabUV(s, 0.5 + (u - 0.5) * ca - (v - 0.5) * sa, 0.5 + (u - 0.5) * sa + (v - 0.5) * ca, r, b);
+  }
   lay(s, b, !batch);
+}
+function stampDabUV(s: TexSet, u: number, v: number, r: number, b: Brush) {
+  const sc = b.scatter ?? 0, sa = Math.random() * Math.PI * 2, sr = sc > 0 ? Math.sqrt(Math.random()) * sc * r * 0.7 : 0;
+  const n = s.size, cx = u * n + Math.cos(sa) * sr, cy = v * n + Math.sin(sa) * sr;
+  const rr = r * (1 - (b.sizeJitter ?? 0) * Math.random() * 0.75);
+  const flow = b.flow * (1 - (b.flowJitter ?? 0) * Math.random() * 0.75);
+  const reach = rr * (1 + sc * 0.75);
+  for (let y = Math.max(0, Math.floor(cy - reach)); y <= Math.min(n - 1, Math.ceil(cy + reach)); y++)
+    for (let x = Math.max(0, Math.floor(cx - reach)); x <= Math.min(n - 1, Math.ceil(cx + reach)); x++)
+      mark(y * n + x, dabCoverUV(b, x + 0.5 - cx, y + 0.5 - cy, rr, x, y, flow));
 }
 
 /** Every triangle in `tris` painted solid (the Bucket), inside the selection. */
@@ -1447,7 +1691,8 @@ function fillUniforms(f: Fill, src: MaterialPixels, tiles: number, co: number, s
   };
 }
 const FILL_CH: Channel[] = ['color', 'rough', 'metal', 'height', 'normal']; // FILL_OUT's order
-const fillOuts = (f: Fill, buf: Partial<Record<Channel, Uint8ClampedArray>>) => f.channels.filter((ch) => buf[ch]).map((ch) => FILL_OUT[ch]);
+const fillOuts = (f: Fill, buf: Partial<Record<Channel, Uint8ClampedArray>>) =>
+  f.channels.filter((ch): ch is Exclude<Channel, 'emissive' | 'user' | 'opacity'> => ch !== 'emissive' && ch !== 'user' && ch !== 'opacity' && !!buf[ch]).map((ch) => FILL_OUT[ch]);
 /** A fill kernel's bytes into the layer: every texel (`all`), or those with a triangle in input 0. */
 const putFill = (n: number, buf: Partial<Record<Channel, Uint8ClampedArray>>, all: boolean) => (o: number, y0: number, h: number, rgba: Uint8Array, ins: Float32Array[]) => {
   const px = buf[FILL_CH[o]]!, wide = o === FILL_OUT.color || o === FILL_OUT.normal;
@@ -2414,8 +2659,12 @@ function maskOf(s: TexSet, l: PaintLayer) {
 /** Paint a fill layer's mask on the model: Brush adds, Eraser takes away. */
 export function maskDab(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, at: number[], b: Brush, uv?: [number, number]) {
   ready(s.size);
-  const [px, py, pz] = at, r = b.radius, hard = Math.min(0.99, b.hardness);
-  forNear(pos, px, py, pz, r, (t) => raster(s.size, pos, uvs, t, (x, y, z) => tipAlpha(b.tip, (x - px) / r, (y - py) / r, (z - pz) / r, x, y, z, r, b.flow, hard)));
+  const r = b.radius, copies = radialCopies(b), c = b.center ?? [0, 0, 0], axis = b.radialAxis ?? 1;
+  for (let k = 0; k < copies; k++) {
+    const p = copies === 1 ? at : radialPoint(at, c, axis, (k / copies) * Math.PI * 2);
+    const [px, py, pz] = p;
+    forNear(pos, px, py, pz, r, (t) => raster(s.size, pos, uvs, t, (x, y, z) => dabCover(b, x - px, y - py, z - pz, x, y, z, r, b.flow)));
+  }
   const m = maskOf(s, l);
   let x0 = s.size, y0 = s.size, x1 = -1, y1 = -1;
   for (const i of touched) {
@@ -2429,10 +2678,14 @@ export function maskDab(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: A
 /** Paint a fill layer's mask in the texture view. */
 export function maskDabUV(s: TexSet, l: PaintLayer, u: number, v: number, r: number, b: Brush) {
   ready(s.size);
-  const n = s.size, cx = u * n, cy = v * n, hard = Math.min(0.99, b.hardness);
-  for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(n - 1, Math.ceil(cy + r)); y++)
-    for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(n - 1, Math.ceil(cx + r)); x++)
-      mark(y * n + x, tipAlpha(b.tip, (x + 0.5 - cx) / r, (y + 0.5 - cy) / r, 0, x, y, 0, r, b.flow, hard));
+  const n = s.size, copies = radialCopies(b);
+  for (let k = 0; k < copies; k++) {
+    const a = copies === 1 ? 0 : (k / copies) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    const cx = (0.5 + (u - 0.5) * ca - (v - 0.5) * sa) * n, cy = (0.5 + (u - 0.5) * sa + (v - 0.5) * ca) * n;
+    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(n - 1, Math.ceil(cy + r)); y++)
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(n - 1, Math.ceil(cx + r)); x++)
+        mark(y * n + x, dabCoverUV(b, x + 0.5 - cx, y + 0.5 - cy, r, x, y, b.flow));
+  }
   const m = maskOf(s, l);
   let x0 = n, y0 = n, x1 = -1, y1 = -1;
   for (const i of touched) {
@@ -2466,8 +2719,8 @@ export function canvasOf(s: TexSet, ch: Exclude<Shown, 'material'> | 'shade', si
   const n = size, S = s.size, cv = hit?.cv ?? document.createElement('canvas');
   cv.width = cv.height = n;
   const img = new ImageData(n, n);
-  const src = (ch === 'color' ? s.color : ch === 'shade' ? s.shade : ch === 'ao' && s.aoTex ? s.aoTex : ch === 'normal' ? s.normal : ch === 'height' ? s.height : s.orm).image.data as Uint8ClampedArray
-    , g = ch === 'rough' ? 1 : 2;
+  const src = (ch === 'color' ? s.color : ch === 'emissive' ? s.emissive : ch === 'user' ? s.user : ch === 'opacity' ? s.opacity : ch === 'shade' ? s.shade : ch === 'ao' && s.aoTex ? s.aoTex : ch === 'normal' ? s.normal : ch === 'height' ? s.height : s.orm).image.data as Uint8ClampedArray
+    , g = ch === 'rough' ? 1 : ch === 'user' || ch === 'opacity' ? 0 : 2;
   const b = s.bake, band = (d: number) => Math.max(0, 1 - d / (0.01 * b!.span));
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const sx = Math.min(S - 1, Math.floor((x / n) * S)), sy = Math.min(S - 1, Math.floor(((n - 1 - y) / n) * S));
@@ -2476,7 +2729,7 @@ export function canvasOf(s: TexSet, ch: Exclude<Shown, 'material'> | 'shade', si
     if (ch === 'curv') { const j = i / 4, v = b ? 128 + 127 * (band(b.convex[j]) - band(b.concave[j])) : 128; img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255; }
     else if (ch === 'normal') img.data.set(src.subarray(i, i + 4), o);
     else if (ch === 'height') { const v = src[i]; img.data[o] = img.data[o + 1] = img.data[o + 2] = v; img.data[o + 3] = 255; }
-    else if (ch === 'color' || ch === 'shade' || ch === 'ao') img.data.set(src.subarray(i, i + 4), o);
+    else if (ch === 'color' || ch === 'emissive' || ch === 'shade' || ch === 'ao') img.data.set(src.subarray(i, i + 4), o);
     else { img.data[o] = img.data[o + 1] = img.data[o + 2] = src[i + g]; img.data[o + 3] = 255; }
   }
   cv.getContext('2d')!.putImageData(img, 0, 0);

@@ -39,6 +39,10 @@ export async function readParts(file: File): Promise<{ parts: PartData[]; unit: 
       parts.push({ name, soup, poly, sides: poly && Int32Array.from(fp!, (c) => c.length), normals: bakeNormals(m) });
     });
     if (!parts.length) throw new Error('No triangles in that file');
+    // the model's box centred on the origin: files often sit thousands of units out, and every app downstream
+    // (Blender, the exports, Da Vinci) then has to find it again
+    const c = boxCentre(parts.map((p) => p.soup));
+    for (const p of parts) shiftSoup(p.soup, [-c[0], -c[1], -c[2]]);
     return { parts, unit: ext === 'fbx' ? fbxUnit(await file.arrayBuffer()) : 100 };
   } finally {
     URL.revokeObjectURL(url);
@@ -52,6 +56,17 @@ export function fbxUnit(buf: ArrayBuffer): number {
   const bin = /\x0f\0\0\0UnitScaleFactorS\x06\0\0\0doubleS\x06\0\0\0NumberS\0\0\0\0D/.exec(s);
   const unit = ascii ? +ascii[1] : bin ? new DataView(buf, bin.index + bin[0].length, 8).getFloat64(0, true) : 1;
   return unit > 0 ? unit : 1;
+}
+
+/** The middle of the box round every xyz in `soups` ([0, 0, 0] when empty). */
+export function boxCentre(soups: ArrayLike<number>[]): [number, number, number] {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const s of soups) for (let i = 0; i + 2 < s.length; i += 3) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], s[i + k]); hi[k] = Math.max(hi[k], s[i + k]); }
+  return Number.isFinite(lo[0]) ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2] : [0, 0, 0];
+}
+/** Move every xyz in `s` by `d`, in place. */
+export function shiftSoup(s: { [i: number]: number; length: number }, d: [number, number, number]) {
+  for (let i = 0; i + 2 < s.length; i += 3) { s[i] += d[0]; s[i + 1] += d[1]; s[i + 2] += d[2]; }
 }
 
 // One mesh in world space, triangles only, as xyz per corner.
@@ -79,7 +94,11 @@ function bakeNormals(m: THREE.Mesh): Float32Array | undefined {
 export type FbxSlot = 'DiffuseColor' | 'ReflectionFactor' | 'ShininessExponent' | 'NormalMap';
 /** `maps`: image file names (beside the FBX) linked into the part's material, so an importer wires the textures itself. */
 /** `bone`: per output triangle, the rig bone it follows (-1 none), when the model is rigged (Geppetto). */
-export interface ExportPart { name: string; material: string; out: PartOut; uv: Float32Array; faces?: Int32Array; normals?: Float32Array; maps?: Partial<Record<FbxSlot, string>>; bone?: Int32Array }
+/** `pbr`: the glTF material's image file names (beside the export; the engine embeds them into the .glb). */
+export interface ExportPart { name: string; material: string; out: PartOut; uv: Float32Array; faces?: Int32Array; normals?: Float32Array; maps?: Partial<Record<FbxSlot, string>>; pbr?: GlbMaps; bone?: Int32Array }
+/** glTF's metal / rough material: base colour, the ORM pack (R occlusion, G roughness, B metallic: glTF's own
+ *  metallicRoughness and occlusion channels) and an OpenGL normal map. */
+export interface GlbMaps { color: string; orm?: string; normal?: string }
 
 /** A part as an indexed mesh: positions welded (it imports as one connected mesh), UVs and normals indexed per corner.
  *  Normals are the file's own (`fileN`) where it had them, else smooth across edges flatter than `sharp` degrees and hard
@@ -107,7 +126,13 @@ function weld(p: PartOut, uv: Float32Array, sharp: number, fileN?: Float32Array)
   }
   const dir = face.map(unit), cos = Math.cos((sharp * Math.PI) / 180);
   for (let c = 0; c < corners; c++) {
-    if (fileN && !Number.isNaN(fileN[c * 3])) { ni.push(index(nids, nrm, Array.from(fileN.subarray(c * 3, c * 3 + 3)))); continue; }
+    if (fileN && !Number.isNaN(fileN[c * 3])) {
+      // the output winding faces out (the engine turns inside-out shells); a file normal against it is turned with it,
+      // or a viewer lights the part from inside (an inside-out .22 LR came out of a .glb pale grey)
+      const n = Array.from(fileN.subarray(c * 3, c * 3 + 3)), f = dir[Math.floor(c / 3)];
+      ni.push(index(nids, nrm, n[0] * f[0] + n[1] * f[1] + n[2] * f[2] < 0 ? n.map((x) => -x) : n));
+      continue;
+    }
     const d = dir[Math.floor(c / 3)], s = [0, 0, 0];
     for (const f of round[vi[c]]) if (d[0] * dir[f][0] + d[1] * dir[f][1] + d[2] * dir[f][2] >= cos) face[f].forEach((x, k) => (s[k] += x));
     const n = unit(s);
@@ -316,6 +341,113 @@ export function toFbx(parts: ExportPart[], sharp: number, unit: number, bones: B
     ['Objects', [], objects],
     ['Connections', [], links],
   ]);
+}
+
+/** All parts in one binary glTF 2.0 (.glb): a mesh node per part, a metal / rough material per distinct `material`
+ *  (its `pbr` images named by URI; the engine's texture export embeds them), positions in metres (glTF's unit; three's
+ *  Y up, right-handed, as glTF). UVs go out with v flipped (glTF's origin is the image's top left). Triangles only:
+ *  glTF has no polygons. With `bones`, a skin: a joint node per bone (local TRS under its parent), inverse bind
+ *  matrices, and per vertex its four strongest bones (`vertexWeights`); a vertex no bone holds follows the first. */
+export function toGlb(parts: ExportPart[], sharp: number, unit: number, bones: Bone[] = []): Uint8Array<ArrayBuffer> {
+  const m = unit / 100, chunks: Uint8Array[] = [], views: object[] = [], accessors: object[] = [];
+  let at = 0;
+  const view = (b: Uint8Array, target?: number) => {
+    chunks.push(b); views.push({ buffer: 0, byteOffset: at, byteLength: b.length, ...(target ? { target } : {}) });
+    at += b.length;
+    const pad = (4 - (at % 4)) % 4;
+    if (pad) { chunks.push(new Uint8Array(pad)); at += pad; }
+    return views.length - 1;
+  };
+  const bytes = (a: Float32Array | Uint32Array | Uint16Array) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const accessor = (a: Float32Array | Uint32Array | Uint16Array, type: 'SCALAR' | 'VEC2' | 'VEC3' | 'VEC4' | 'MAT4', target?: number, bounds = false) => {
+    const n = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 }[type], acc: Record<string, unknown> = {
+      bufferView: view(bytes(a), target), componentType: a instanceof Float32Array ? 5126 : a instanceof Uint32Array ? 5125 : 5123, count: a.length / n, type };
+    if (bounds) {
+      const lo = Array(n).fill(Infinity), hi = Array(n).fill(-Infinity);
+      a.forEach((x, i) => { lo[i % n] = Math.min(lo[i % n], x); hi[i % n] = Math.max(hi[i % n], x); });
+      Object.assign(acc, { min: lo, max: hi });
+    }
+    accessors.push(acc);
+    return accessors.length - 1;
+  };
+  const images: { uri: string }[] = [], textures: { sampler: number; source: number }[] = [], tex = new Map<string, number>();
+  const texture = (uri: string) => {
+    let t = tex.get(uri);
+    if (t === undefined) { images.push({ uri }); textures.push({ sampler: 0, source: images.length - 1 }); tex.set(uri, t = textures.length - 1); }
+    return { index: t };
+  };
+  const materials: object[] = [], mats = new Map<string, number>();
+  const material = (p: ExportPart) => {
+    let i = mats.get(p.material);
+    if (i !== undefined) return i;
+    const x = p.pbr, orm = x?.orm && texture(x.orm);
+    materials.push({ name: p.material, pbrMetallicRoughness: x
+      ? { baseColorTexture: texture(x.color), ...(orm ? { metallicRoughnessTexture: orm } : { metallicFactor: 0, roughnessFactor: 0.5 }) }
+      : { baseColorFactor: [0.8, 0.8, 0.8, 1], metallicFactor: 0, roughnessFactor: 0.5 },
+      ...(orm ? { occlusionTexture: orm } : {}), ...(x?.normal ? { normalTexture: texture(x.normal) } : {}) });
+    mats.set(p.material, i = materials.length - 1);
+    return i;
+  };
+  // the skeleton, in metres: each joint relative to its parent, the bind pose inverted per joint
+  const rest = bones.map((b) => { const r = restMatrix(b); r.elements[12] *= m; r.elements[13] *= m; r.elements[14] *= m; return r; });
+  const nodes: Record<string, unknown>[] = [], roots: number[] = [], joint0 = parts.length;
+  const skinned = bones.length > 0 && parts.some((p) => p.bone);
+  const meshes = parts.map((part, pi) => {
+    const w = weld(part.out, part.uv, sharp, part.normals), corners = w.vi.length, key = new Map<string, number>();
+    const pos: number[] = [], nrm: number[] = [], uv: number[] = [], ix = new Uint32Array(corners), from: number[] = [];
+    for (let c = 0; c < corners; c++) {
+      const k = `${w.vi[c]},${w.ti[c]},${w.ni[c]}`;
+      let v = key.get(k);
+      if (v === undefined) {
+        key.set(k, v = key.size); from.push(w.vi[c]);
+        pos.push(...w.xyz.slice(w.vi[c] * 3, w.vi[c] * 3 + 3).map((x) => x * m));
+        nrm.push(...w.nrm.slice(w.ni[c] * 3, w.ni[c] * 3 + 3));
+        uv.push(w.uvs[w.ti[c] * 2], 1 - w.uvs[w.ti[c] * 2 + 1]);
+      }
+      ix[c] = v;
+    }
+    const attributes: Record<string, number> = { POSITION: accessor(new Float32Array(pos), 'VEC3', 34962, true), NORMAL: accessor(new Float32Array(nrm), 'VEC3', 34962), TEXCOORD_0: accessor(new Float32Array(uv), 'VEC2', 34962) };
+    if (skinned) {
+      const wt = part.bone ? vertexWeights(w.vi, w.xyz.length / 3, part.bone) : null, J = new Uint16Array(from.length * 4), W = new Float32Array(from.length * 4);
+      from.forEach((p, v) => {
+        const ws = wt ? Array.from({ length: wt.start[p + 1] - wt.start[p] }, (_, k) => [wt.bone[wt.start[p] + k], wt.w[wt.start[p] + k]]).sort((a, b) => b[1] - a[1]).slice(0, 4) : [];
+        const sum = ws.reduce((s, x) => s + x[1], 0);
+        if (!sum) { J[v * 4] = 0; W[v * 4] = 1; return; }
+        ws.forEach(([b, x], k) => { J[v * 4 + k] = b; W[v * 4 + k] = x / sum; });
+      });
+      attributes.JOINTS_0 = accessor(J, 'VEC4', 34962);
+      attributes.WEIGHTS_0 = accessor(W, 'VEC4', 34962);
+    }
+    nodes.push({ name: part.name, mesh: pi, ...(skinned ? { skin: 0 } : {}) });
+    roots.push(pi);
+    return { name: part.name, primitives: [{ attributes, indices: accessor(ix, 'SCALAR', 34963), material: material(part), mode: 4 }] };
+  });
+  bones.forEach((b, i) => {
+    const t = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+    (b.parent >= 0 ? rest[b.parent].clone().invert().multiply(rest[i]) : rest[i]).decompose(t, q, s);
+    const kids = bones.flatMap((c, j) => (c.parent === i ? [joint0 + j] : []));
+    nodes.push({ name: b.name, translation: t.toArray(), rotation: q.toArray(), ...(kids.length ? { children: kids } : {}) });
+    if (b.parent < 0) roots.push(joint0 + i);
+  });
+  const skins = skinned ? [{ joints: bones.map((_, i) => joint0 + i), inverseBindMatrices: accessor(new Float32Array(rest.flatMap((r) => r.clone().invert().elements)), 'MAT4') }] : undefined;
+  const json = { asset: { version: '2.0', generator: 'Barista' }, scene: 0, scenes: [{ nodes: roots }], nodes, meshes, materials, accessors, bufferViews: views,
+    buffers: [{ byteLength: at }], ...(skins ? { skins } : {}),
+    ...(images.length ? { images, textures, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] } : {}) };
+  return glbBytes(json, chunks, at);
+}
+
+/** A .glb: the header, the JSON chunk (padded with spaces) and the binary chunk (padded with zeros). */
+export function glbBytes(json: object, chunks: Uint8Array[], binLength: number): Uint8Array<ArrayBuffer> {
+  const text = new TextEncoder().encode(JSON.stringify(json)), jl = Math.ceil(text.length / 4) * 4, bl = Math.ceil(binLength / 4) * 4;
+  const out = new Uint8Array(12 + 8 + jl + (bl ? 8 + bl : 0)), v = new DataView(out.buffer);
+  v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, out.length, true);
+  v.setUint32(12, jl, true); v.setUint32(16, 0x4e4f534a, true);
+  out.set(text, 20); out.fill(0x20, 20 + text.length, 20 + jl);
+  if (bl) {
+    v.setUint32(20 + jl, bl, true); v.setUint32(24 + jl, 0x004e4942, true);
+    chunks.reduce((o, c) => (out.set(c, o), o + c.length), 28 + jl);
+  }
+  return out;
 }
 
 export function download(data: BlobPart, name: string) {

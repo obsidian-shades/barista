@@ -1,0 +1,30 @@
+# Windows Explorer's thumbnail for .barista files: a shell extension DLL that shows the picture the editor saves into
+# each project (blob `thumb`, a PNG). `regsvr32 barista_thumbs.dll` registers it for the current user, `/u` removes it.
+[package]
+name = "barista-thumbs"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+lz4_flex = "0.11"
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_System_SystemServices",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+windows-core = "0.62"
+
+
+[profile.dev.package.libsqlite3-sys]
+debug = false

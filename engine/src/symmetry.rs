@@ -476,7 +476,7 @@ impl Grid {
 }
 
 /// Eigenvalues and unit eigenvectors of a symmetric 3×3 matrix (Jacobi rotations).
-fn eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [V3; 3]) {
+pub(crate) fn eigen(mut a: [[f64; 3]; 3]) -> ([f64; 3], [V3; 3]) {
     let mut v = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]];
     for _ in 0..50 {
         let (p, q) = [(0, 1), (0, 2), (1, 2)].into_iter().max_by(|x, y| a[x.0][x.1].abs().total_cmp(&a[y.0][y.1].abs())).unwrap();

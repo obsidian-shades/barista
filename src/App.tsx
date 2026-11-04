@@ -11,16 +11,19 @@ import { Geppetto, RigOptionsBar, RigToolStrip } from './panels/Geppetto';
 import { PaintOptionsBar, PaintToolStrip, VanGogh } from './panels/VanGogh';
 import { AppTabs } from './shell/AppTabs';
 import { AskDialog } from './shell/AskDialog';
+import { BrushMenu } from './shell/BrushMenu';
+import { AboutDialog } from './shell/AboutDialog';
 import { ExportDialog } from './shell/ExportDialog';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { PolyOptionsBar, PolyToolStrip, runTool } from './shell/PolyTools';
 import { Resizer } from './shell/Resizer';
 import { UVOptionsBar, UVToolStrip } from './shell/UVTools';
 import {
-  answerAsk, askRenamePart, cancelKnife, confirmKnife, knifeBack, startKnife, confirmDiscard, armBox, cancelDocMove, cancelXform, cancelSymPlane, closeExport, confirmDocMove, dissolveSel, docMoveAxis, setDockWidth, setViewSplit, startDocMove, updateDocMove, clearSelection, closeMenu, confirmXform, connect, edgeMenu, flipSel, invertSelection, openExport, pickFile, saveProject, pinSelected, pointer, redo, repack,
+  answerAsk, askRenamePart, cancelKnife, confirmKnife, knifeBack, startKnife, confirmDiscard, armBox, cancelDocMove, cancelXform, cancelSymPlane, closeExport, toggleBrush, closeBrush, closeAbout, loadAlphaList, confirmDocMove, dissolveSel, docMoveAxis, setDockWidth, setViewSplit, startDocMove, updateDocMove, clearSelection, closeMenu, confirmXform, connect, edgeMenu, flipSel, invertSelection, openExport, pickFile, saveProject, pinSelected, pointer, redo, repack,
   applySymPlane, setSymMode,
-  pieMenu, scaleSel, cutSelection, stitchSelection, selectAll, selectAllPaint, selectLinked, selectLinkedUnder, setSelectMode, startXform, undo, unwrap, unwrapSelected, useApp, viewOp, viewPie, xformKey, xformSnap, openFile, type SelectMode,
+  pieMenu, scaleSel, cutSelection, stitchSelection, selectAll, selectAllPaint, selectLinked, selectLinkedUnder, setSelectMode, startXform, undo, unwrap, unwrapSelected, useApp, viewOp, viewPie, xformKey, xformSnap, openFile, openDropped, type SelectMode,
   activeDecal, duplicateDecal, nudgeDecal, updateDecal,
   autoRigModel, armRigConstraint, bonesForParts, cancelRigPick, deleteBone, endChain, redoRig, setRigGizmo, setRigMode, setRigTool, undoRig, updateBone,
   type ViewOp, type XformKind, setPaint, undoPaint, redoPaint, deselectPaint, invertPaintSelection, growPaintSelection, duplicatePickedLayers, addPaintLayer, movePaintLayer, deletePaintLayer, fillPaintSelection, dropMaterials, finishDraw, cancelDraw, undoDrawPoint, type PaintTool, type FillBy,
@@ -66,6 +69,10 @@ function onKey(e: KeyboardEvent) {
   if (useApp.getState().ask) { if (k === 'escape') return run(() => answerAsk(null)); return; }
   // The export dialog is modal: its own Esc, nothing behind it.
   if (useApp.getState().exportOpen) { if (k === 'escape') return run(closeExport); return; }
+  // About is an info dialog, modal like the export dialog.
+  if (useApp.getState().aboutOpen) { if (k === 'escape') return run(closeAbout); return; }
+  // The brush menu is a popover, not a modal: only Esc closes it, and a transform or the knife keeps its own Esc.
+  if (k === 'escape' && useApp.getState().brushOpen && !useApp.getState().xform && !useApp.getState().docKnife && !useApp.getState().docMove) return run(closeBrush);
   // A menu at the pointer is modal: every other key belongs to the pie/list until it closes.
   if (useApp.getState().menu) return;
   // Space: recenter the view under the pointer, in every workspace. Mid-transform it still confirms instead.
@@ -86,6 +93,8 @@ function onKey(e: KeyboardEvent) {
   if (ctrl && k === 's' && !e.altKey) return run(() => saveProject(e.shiftKey));
   // F2: rename the active part, from every workspace (every right-click menu offers it too)
   if (k === 'f2' && !ctrl) return run(() => void askRenamePart());
+  // F5: Brush Settings, in Van Gogh (Photoshop's key for it; it toggles the floating panel)
+  if (k === 'f5' && useApp.getState().workspace === 'paint') return run(toggleBrush);
   // Z: the Display pie, in every workspace: hold and release toward a view, or tap and click one. (Mid G/R/S and mid
   // Poly Doc move, Z belongs to the transform instead. Ctrl+Z stays undo everywhere.)
   const now = useApp.getState();
@@ -242,6 +251,7 @@ const PARTS_W = 168;
 export default function App() {
   useEffect(() => {
     void connect();
+    void loadAlphaList();
     const up = (e: KeyboardEvent) => { if (e.key === 'Control') xformSnap(false); releaseZ(e); };
     const move = (e: PointerEvent) => { mouse.x = e.clientX; mouse.y = e.clientY; pointer.x = e.clientX; pointer.y = e.clientY; if (useApp.getState().docMove) updateDocMove(e.clientX, e.clientY); };
     // while G moves vertices, a click keeps the move and a right-click cancels it (and neither selects nor orbits)
@@ -266,6 +276,13 @@ export default function App() {
     const warn = (e: BeforeUnloadEvent) => { const s = useApp.getState(); if (!s.saved && s.parts.length) e.preventDefault(); };
     addEventListener('beforeunload', warn);
     return () => removeEventListener('beforeunload', warn);
+  }, []);
+  // The app window takes file drops itself (the page's drop event never fires there) and hands over their paths:
+  // a dropped .barista opens like File › Open project…
+  useEffect(() => {
+    if (!isTauri()) return;
+    const off = getCurrentWebview().onDragDropEvent((e) => { if (e.payload.type === 'drop') openDropped(e.payload.paths); });
+    return () => void off.then((f) => f());
   }, []);
   const workspace = useApp((s) => s.workspace), dockW = useApp((s) => s.dockWidth), split = useApp((s) => s.viewSplit), work = useRef<HTMLDivElement>(null);
   const source = useApp((s) => s.source);
@@ -308,6 +325,8 @@ export default function App() {
       </div>
       <StatusBar />
       <ExportDialog />
+      <BrushMenu />
+      <AboutDialog />
       <AskDialog />
       <PopupMenu />
       <Tooltip />

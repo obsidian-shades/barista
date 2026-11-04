@@ -5,12 +5,15 @@
 // part's Layers, as Photoshop's panel lays them out.
 import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { CHANNELS, SOLID, blendOf, thumbOf, type BlendMode, type BrushTip, type Channel, type Bevel, type Decal, type Drive, type Fill, type Head, type Pattern, type Profile, type Shape, isLine, type Gen, type GenKind, type PaintLayer } from '../paint';
+import { BLEND_MODES, CHANNELS, LEVELS_DEFAULT, SOLID, blendOf, filtersOf, thumbOf, type BlendMode, type Channel, type Bevel, type Decal, type Drive, type Fill, type Head, type Pattern, type Profile, type Shape, isLine, type Gen, type GenKind, type PaintLayer } from '../paint';
 import { MATERIAL_GROUPS, TILE_KINDS, materialGroup, thumbUrl, tileKind } from '../materials';
 import { ColorPick } from '../ui/ColorPick';
 import { GRIP_SHAPES, RELIEF_SHAPES, decalUrl, reliefSphere, reliefThumb, type DecalAsset } from '../decals';
 import { decalDragOver, decalDrop, shelfDragOver, shelfDrop } from '../views/Viewport3D';
 import { targetInfo } from '../exporting';
+import { BUILTIN_BRUSHES, alphaBrushes, shapeEquals, shapeOf } from '../brush';
+import { alphaThumbUrl } from '../brushAlphas';
+import { BrushIcon } from '../ui/BrushIcon';
 import { Channels, Parts, eye } from './Dock';
 import { ColorWheel } from './ColorWheel';
 import { ToolStrip, type ToolDef } from '../shell/PolyTools';
@@ -18,7 +21,7 @@ import { SelectionControls } from '../shell/Chrome';
 import { ico, Icon, ICON } from '../ui/Icon';
 import {
   activeDecal, addBevel, editBevel, fitDecal, finishDraw, setGripPreset, shelfDrag, addGenerator, addSolidFill, alignDecal, centerDecal, duplicateDecal, setDecalMode, setLinkSets, addMetalLayer, addPaintLayer, assignMaterial, bakeAllPaint, bakePaint, beginPaintEdit, clearFillMask, deletePaintLayer, deletePickedLayers, duplicatePickedLayers, editGen, editPaintLayer, fillPaintSelection, importDecal, importMaterialFiles,
-  invertFillMask, loadDecals, loadMaterials, modelDiagonal, movePaintLayerTo, openExport, pickDecal, pickPaintLayer, pickedLayers, pointer, setStackView, showPaintLayer, setAssetTab, setFillBlend, setFillMask, setLayerBlend, setPaint, setPaintAO, setPaintTab, setPbr, texSet, undoPaint, updateDecal, updateFill, useApp, type PaintTool,
+  loadDecals, loadMaterials, modelDiagonal, movePaintLayerTo, exportTarget, toggleBrush, openExport, addFolder, setFolderVisible, setFolderCollapsed, deleteFolder, renameFolder, assignPickedToFolder, saveSmartMaterial, applySmartMaterial, deleteSmartMaterial, copyLayerFilters, pasteLayerFilters, hasFilterClip, pickDecal, pickPaintLayer, pickedLayers, pointer, setStackView, showPaintLayer, setAssetTab, setFillBlend, setFillMask, setLayerBlend, setMaskFx, setPaint, setPaintAO, setPaintTab, setPbr, texSet, undoPaint, redoPaint, paintStepCount, paintHistoryTotal, paintHistoryLabels, jumpPaintHistory, updateDecal, updateFill, useApp, type PaintTool,
 } from '../store';
 
 const PAINT_TOOLS: Partial<Record<PaintTool, ToolDef>>[] = [
@@ -116,11 +119,7 @@ function Materials({ tiles = false }: { tiles?: boolean }) {
           : `New materials over paint already there blend their Base Color with ${fillBlend}: the layers below stay visible through the texture. The choice sticks until you change it.`}>
           Blend over paint
           <select value={fillBlend} onChange={(e) => setFillBlend(e.target.value as BlendMode)}>
-            <option value="normal">Normal (covers)</option>
-            <option value="multiply">Multiply</option>
-            <option value="screen">Screen</option>
-            <option value="overlay">Overlay</option>
-            <option value="add">Add</option>
+            {BLEND_MODES.map((m) => <option key={m.id} value={m.id}>{m.id === 'normal' ? 'Normal (covers)' : m.label}</option>)}
           </select>
         </label>
       </div>
@@ -283,16 +282,29 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** One precision for every readout of a size or angle: two significant figures (18 · 4.2 · 0.55), never a trailing "18.". */
 const sig = (v: number) => (Math.abs(v) >= 10 || Math.abs(v) < 5e-4 ? v.toFixed(0) : Math.abs(v) >= 1 ? v.toFixed(1) : v.toFixed(2));
 
-/** A fill's mask: white / black / invert / clear, the brush paints it. */
+/** Any layer's mask: white / black / invert / clear, the brush paints it, and non-destructive Levels on top. */
 function MaskSec() {
+  const l = useApp((s) => (s.paintRev, s.parts[s.activePart] ? texSet(s.activePart).layers[texSet(s.activePart).active] : undefined));
+  const fx = l?.maskFx ?? {};
   return (
     <Sec title="Mask" hint="Brush shows it, Eraser hides it">
       <div className="pbtns four">
         <button title="Make the layer visible everywhere" onClick={() => setFillMask(255)}>White</button>
         <button title="Hide the layer everywhere, then paint it in with the Brush" onClick={() => setFillMask(0)}>Black</button>
-        <button title="Swap what the mask hides and shows" onClick={invertFillMask}>Invert</button>
+        <button title="Swap what the mask hides and shows without rewriting its pixels (reversible)" onClick={() => setMaskFx({ invert: !fx.invert })}>Invert</button>
         <button title="Remove the mask (visible everywhere)" onClick={clearFillMask}>Clear</button>
       </div>
+      {l?.mask && <>
+        <Slide label="Black" tip="Mask values at or below this hide the layer: raise it to cut the weak end of the wear" value={fx.black ?? 0} min={0} max={0.95} step={0.01} fmt={pct}
+          set={(v) => setMaskFx({ black: Math.min(v, (fx.white ?? 1) - 0.01) }, false)} />
+        <Slide label="White" tip="Mask values at or above this show the layer fully: lower it to grow the mask past its painted edge" value={fx.white ?? 1} min={0.05} max={1} step={0.01} fmt={pct}
+          set={(v) => setMaskFx({ white: Math.max(v, (fx.black ?? 0) + 0.01) }, false)} />
+        <Slide label="Gamma" tip="Bends the middle of the range: below 1 thickens the mask, above 1 thins it" value={fx.gamma ?? 1} min={0.2} max={3} step={0.05} fmt={sig}
+          set={(v) => setMaskFx({ gamma: v }, false)} />
+        <Row label="Reset" tip="Back to the mask exactly as painted">
+          <button title="Clear the mask's levels (the pixels were never changed)" onClick={() => setMaskFx({ black: 0, white: 1, gamma: 1, invert: false })}>Reset levels</button>
+        </Row>
+      </>}
     </Sec>
   );
 }
@@ -630,6 +642,11 @@ function DecalTurns({ d }: { d: Decal }) {
  *  Faces, Bucket, the Materials eyedropper). Lighting and Shading live in the 3D view header. */
 export function PaintOptionsBar() {
   const p = useApp((s) => s.paint), channels = useChannels(), t = ALL[p.tool], drawing = useApp((s) => !!s.drawLine);
+  const customs = useApp((s) => s.brushPresets), alphas = useApp((s) => s.alphas);
+  const brushShape = shapeOf(p);
+  const brush = [...BUILTIN_BRUSHES, ...alphaBrushes(alphas), ...customs].find((b) => shapeEquals(b, brushShape));
+  const brushAlpha = p.alpha ? alphas.find((a) => a.id === p.alpha) : undefined;
+  const brushName = brush?.name ?? brushAlpha?.name ?? 'Custom';
   const target = p.by === 'part' ? 'the part' : p.by === 'island' ? 'the island' : p.by === 'face' ? 'the face' : 'the surface';
   const fill = useApp((s) => {
     if (!s.parts[s.activePart]) return false;
@@ -650,6 +667,9 @@ export function PaintOptionsBar() {
     <label title="Base Color">{tick('color')}Color<ColorPick value={p.color} onChange={(c) => setPaint({ color: c })} label="Base Color" /></label>
     {channels.includes('rough') && <label>{tick('rough')}{slider('Rough', 'rough', 0, 1, 0.01, 'Roughness: 0 mirror, 100% chalk')}</label>}
     {channels.includes('metal') && <label>{tick('metal')}{slider('Metal', 'metal', 0, 1, 0.01, 'Metallic: 0 for everything but bare metal')}</label>}
+    {channels.includes('emissive') && <label title="Paint Emissive: the brush colour glows on the model">{tick('emissive')}Emit</label>}
+    {channels.includes('user') && <label title="Paint the User channel: a spare grayscale map (the brush colour's green is its value)">{tick('user')}User</label>}
+    {channels.includes('opacity') && <label title="Paint Opacity: the brush colour's green is the value; white is opaque, black cuts out">{tick('opacity')}Alpha</label>}
   </>;
   return (
     <div className="options">
@@ -660,18 +680,14 @@ export function PaintOptionsBar() {
       {p.tool === 'brush' && fill && <span className="maskbadge" title="This layer is a fill: the brush paints its mask. Use a paint layer above it to paint color.">Mask</span>}
       {p.tool === 'erase' && fill && <span className="maskbadge" title="Erase the fill's mask here">Mask</span>}
       {(p.tool === 'brush' || p.tool === 'erase') && <>
+        <button className="brushchip" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); toggleBrush({ x: r.left, y: r.bottom }); }}
+          title="Brushes (F5): all 80 alpha stamps and the procedural presets, with size, hardness, flow and spacing">
+          {brushAlpha ? <img className="brushicon" src={alphaThumbUrl(brushAlpha)} alt="" /> : <BrushIcon shape={brushShape} color="#d9d5cd" />}
+          <span>{brushName}</span>
+        </button>
         {slider('Size', 'size', 0.2, 20, 0.2, 'Brush radius: a share of the model, or of the texture in the texture view ([ and ])')}
         {slider('Flow', 'flow', 0.05, 1, 0.05, 'How much each dab lays down; strokes build up')}
         {slider('Hardness', 'hardness', 0, 1, 0.05, 'How much of the radius paints at full strength before it fades')}
-        <label title="Brush tip silhouette and grain">Tip
-          <select value={p.tip} onChange={(e) => setPaint({ tip: e.target.value as BrushTip })}>
-            <option value="round">Round</option>
-            <option value="square">Square</option>
-            <option value="chalk">Chalk</option>
-            <option value="spray">Spray</option>
-            <option value="ring">Ring</option>
-          </select>
-        </label>
       </>}
       {p.tool === 'decal' && <>
         <span className="seg decalmode">
@@ -714,20 +730,25 @@ function Layers() {
   useApp((s) => s.paintPanel); // a full recomposite is async; the panel still updates immediately
   const shown = useApp((s) => s.paintChannel);
   useApp((s) => s.layerPick);
+  const smart = useApp((st) => st.smartMaterials);
   const [drag, setDrag] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null), [name, setName] = useState('');
+  const [renamingFolder, setRenamingFolder] = useState<string | null>(null), [folderName, setFolderName] = useState('');
   const [open, setOpen] = useState(true);
   const s = part < 0 ? null : texSet(part);
   const thumbs = useMemo(() => (s ? s.layers.map((l) => thumbOf(s, l)) : []), [s, rev]);
   if (!s) return null;
-  const l = s.layers[s.active], picked = pickedLayers(s);
+  const l = s.layers[s.active], picked = pickedLayers(s), filters = filtersOf(l);
   // Substance's layer stack has one blend per channel, and the stack follows the channel being viewed: so does this.
   const ch: Channel = shown === 'rough' || shown === 'metal' || shown === 'normal' || shown === 'height' ? shown : 'color';
   const mode = blendOf(l, ch);
   const commit = () => { if (renaming !== null && name.trim()) editPaintLayer(renaming, { name: name.trim() }); setRenaming(null); };
+  const commitFolder = () => { if (renamingFolder) renameFolder(renamingFolder, folderName); setRenamingFolder(null); };
   // The material stack (top first), then the decals in their own section: they always paint over the stack
   // (paint.ts `decalsLast` keeps them at its top), so they are listed apart instead of folded in among the fills.
-  const order = s.layers.map((_, j) => j).reverse(), stack = order.filter((j) => !s.layers[j].decal), marks = order.filter((j) => s.layers[j].decal);
+  const folded = new Set((s.folders ?? []).filter((f) => f.collapsed).map((f) => f.id));
+  const rowShown = (j: number) => !(s.layers[j].folder && folded.has(s.layers[j].folder!));
+  const order = s.layers.map((_, j) => j).reverse(), stack = order.filter((j) => !s.layers[j].decal && rowShown(j)), marks = order.filter((j) => s.layers[j].decal && rowShown(j));
   const kind = (x: PaintLayer) => (x.fill ? (x.fill.asset === SOLID ? 'Solid' : 'Fill') : x.decal ? (x.decal.shape ? (RELIEF_SHAPES.some((g) => g.shape!.pattern === x.decal!.shape!.pattern) ? 'Relief' : 'Grip') : x.decal.reliefNormal != null ? 'Relief' : 'Decal') : x.bevel ? 'Bevel' : x.gen ? 'Generator' : 'Paint');
   const row = (j: number) => {
     const x = s.layers[j], same = drag !== null && !s.layers[drag].decal === !x.decal;
@@ -758,15 +779,58 @@ function Layers() {
             ? 'Normals always combine with what is below (the whiteout blend): a plain mix would flatten the detail'
             : `How this layer's ${CHANNELS[ch].name} meets the layers below. Each channel keeps its own blend (Substance Painter's stack); pick another channel under Channels to set its blend.`}>
             <select value={ch === 'normal' ? 'normal' : mode} disabled={ch === 'normal'} onChange={(e) => setLayerBlend(ch, e.target.value as BlendMode)}>
-              <option value="normal">{ch === 'height' ? 'Replace' : 'Normal'}</option>
-              <option value="multiply">Multiply</option>
-              <option value="screen">Screen</option>
-              <option value="overlay">Overlay</option>
-              <option value="add">{ch === 'height' ? 'Add (Linear Dodge)' : 'Add'}</option>
+              {BLEND_MODES.map((m) => <option key={m.id} value={m.id}>{m.id === 'normal' && ch === 'height' ? 'Replace' : m.label}</option>)}
             </select>
           </Row>
         </Sec>
       </div>
+      <Sec title="Filters" hint={filters.length ? `${filters.length} in the stack` : 'content, none'}>
+        {(() => {
+          const set = (next: typeof filters) => editPaintLayer(s.active, { filters: next, levels: undefined }, false);
+          const patch = (i: number, p: Partial<Record<string, number>>) => set(filters.map((x, j) => (j === i ? ({ ...x, ...p } as typeof x) : x)));
+          const move = (i: number, d: number) => {
+            const j = i + d;
+            if (j < 0 || j >= filters.length) return;
+            const next = [...filters];
+            [next[i], next[j]] = [next[j], next[i]];
+            set(next);
+          };
+          return <>
+            {filters.map((f, i) => (
+              <div className="filt" key={i}>
+                <div className="fhead">
+                  <span>{f.kind === 'levels' ? 'Levels' : f.kind === 'hsl' ? 'HSL' : 'Contrast'}</span>
+                  <span className="fmoves">
+                    <button title="Move this filter up" aria-label="Move filter up" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+                    <button title="Move this filter down" aria-label="Move filter down" disabled={i === filters.length - 1} onClick={() => move(i, 1)}>↓</button>
+                    <button title="Remove this filter" aria-label="Remove filter" onClick={() => set(filters.filter((_, j) => j !== i))}>×</button>
+                  </span>
+                </div>
+                {f.kind === 'levels' ? <>
+                  <Slide label="Black" tip="Input black point: values below it become 0" value={f.lo} min={0} max={0.95} step={0.01} fmt={pct} set={(v) => patch(i, { lo: v })} />
+                  <Slide label="White" tip="Input white point: values above it become 1" value={f.hi} min={0.05} max={1} step={0.01} fmt={pct} set={(v) => patch(i, { hi: v })} />
+                  <Slide label="Gamma" tip="Midtone curve" value={f.gamma} min={0.1} max={4} step={0.01} fmt={(v) => v.toFixed(2)} set={(v) => patch(i, { gamma: v })} />
+                  <Slide label="Out black" tip="Output black level" value={f.outLo} min={0} max={1} step={0.01} fmt={pct} set={(v) => patch(i, { outLo: v })} />
+                  <Slide label="Out white" tip="Output white level" value={f.outHi} min={0} max={1} step={0.01} fmt={pct} set={(v) => patch(i, { outHi: v })} />
+                </> : f.kind === 'hsl' ? <>
+                  <Slide label="Hue" tip="Turn the colour (colour channels only)" value={f.hue} min={-180} max={180} step={1} fmt={(v) => `${Math.round(v)}°`} set={(v) => patch(i, { hue: v })} />
+                  <Slide label="Saturation" tip="1 = as authored, 0 = grey, 2 = twice" value={f.sat} min={0} max={2} step={0.01} fmt={pct} set={(v) => patch(i, { sat: v })} />
+                  <Slide label="Lightness" tip="Added to lightness" value={f.light} min={-1} max={1} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} set={(v) => patch(i, { light: v })} />
+                </> : <>
+                  <Slide label="Amount" tip="Around mid grey: 0 = flat, 1 = as authored, over 1 = harder" value={f.amount} min={0} max={3} step={0.01} fmt={(v) => `${Math.round(v * 100)}%`} set={(v) => patch(i, { amount: v })} />
+                </>}
+              </div>
+            ))}
+            <div className="pbtns">
+              <button onClick={() => set([...filters, { kind: 'levels', ...LEVELS_DEFAULT }])}>+ Levels</button>
+              <button onClick={() => set([...filters, { kind: 'hsl', hue: 0, sat: 1, light: 0 }])}>+ HSL</button>
+              <button onClick={() => set([...filters, { kind: 'contrast', amount: 1 }])}>+ Contrast</button>
+              <button title="Copy this layer's filter stack" onClick={copyLayerFilters} disabled={!filters.length}>Copy</button>
+              <button title="Paste the copied filter stack onto this layer" onClick={pasteLayerFilters} disabled={!hasFilterClip()}>Paste</button>
+            </div>
+          </>;
+        })()}
+      </Sec>
       {l.fill && <FillSettings f={l.fill} />}
       {l.decal && <DecalSettings d={l.decal} />}
       {l.gen && <GenSettings g={l.gen} />}
@@ -775,6 +839,37 @@ function Layers() {
   );
   return (
     <div className="pslayers">
+      {smart.length ? (
+        <div className="matlib" aria-label="Smart materials">
+          {smart.map((m) => (
+            <span className="smat" key={m.id}>
+              <button className="sname" title={`Replace this part's material layers with ${m.name}`} onClick={() => applySmartMaterial(m.id)}>{m.name}</button>
+              <button className="sdel" title="Delete this smart material" aria-label={`Delete ${m.name}`} onClick={() => deleteSmartMaterial(m.id)}>×</button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {s.folders?.length ? (
+        <div className="lfolderbar" aria-label="Layer folders">
+          {(s.folders ?? []).map((f) => {
+            const n = s.layers.filter((x) => x.folder === f.id).length;
+            return (
+              <div key={f.id} className={f.visible ? 'lfolder' : 'lfolder off'}>
+                <button title={f.visible ? 'Hide the folder' : 'Show the folder'} aria-pressed={f.visible} onClick={() => setFolderVisible(f.id, !f.visible)}>{eye(f.visible)}</button>
+                {renamingFolder === f.id ? (
+                  <input className="lfname-edit" autoFocus value={folderName} onChange={(e) => setFolderName(e.target.value)} onBlur={commitFolder}
+                    onKeyDown={(e) => { if (e.key === 'Enter') commitFolder(); else if (e.key === 'Escape') setRenamingFolder(null); }} />
+                ) : (
+                  <button className="lfname" title="Click to fold the folder, double-click to rename" onClick={() => setFolderCollapsed(f.id, !f.collapsed)} onDoubleClick={() => { setRenamingFolder(f.id); setFolderName(f.name); }}>{f.collapsed ? '▸' : '▾'} {f.name}</button>
+                )}
+                <span className="hint">{n}</span>
+                <button className="lfmove" title="Move the picked layers into this folder" aria-label={`Move picked layers into ${f.name}`} onClick={() => assignPickedToFolder(f.id)}>↳</button>
+                <button className="lfdel" title="Delete the folder (its layers stay)" aria-label={`Delete ${f.name}`} onClick={() => deleteFolder(f.id)}>×</button>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
       <ul className="layers doc thumbs" aria-label="Layers (Ctrl / Shift+click picks several, drag to reorder, double-click to rename, click the selected one to fold its settings)">
         {stack.map(row)}
         {marks.length > 0 && <li className="lsec" aria-hidden="true"><span className="caps">Decals</span><span className="hint">{marks.length} · always on top</span></li>}
@@ -786,6 +881,8 @@ function Layers() {
         <button title="Metal sheen: a new layer that makes the selection (say islands picked with Select Faces W, Island) shiny metal, Metallic 100% / Roughness 25%, colour untouched; its opacity sets how much" aria-label="Metal sheen layer" onClick={addMetalLayer}>{ICON.metal}</button>
         <button title={picked.length > 1 ? `Duplicate the ${picked.length} picked layers (Ctrl+J)` : 'Duplicate the layer (Ctrl+J)'} aria-label="Duplicate layer" onClick={duplicatePickedLayers}><Icon name="duplicate" size={16} /></button>
         <button title="New layer (Ctrl+Shift+N)" aria-label="New layer" onClick={addPaintLayer}><Icon name="plus" size={16} /></button>
+        <button title={picked.length > 1 ? `Group the ${picked.length} picked layers in a folder` : 'Group the layer in a folder (the folder’s eye hides them all)'} aria-label="Group layers in a folder" onClick={addFolder}><Icon name="folder" size={16} /></button>
+        <button title="Save this part's fills, solids, generators and bevels as a smart material" aria-label="Save smart material" onClick={saveSmartMaterial}><Icon name="layers" size={16} /></button>
         <button title={picked.length > 1 ? `Delete the ${picked.length} picked layers` : 'Delete the layer'} aria-label="Delete layer" disabled={s.layers.length < 2} onClick={deletePickedLayers}><Icon name="trash" size={16} /></button>
       </div>
     </div>
@@ -867,7 +964,7 @@ function Bake() {
  *  texture export has one place to be set up. */
 function TextureExport() {
   const has = useApp((s) => !!s.result), size = useApp((s) => s.exportSize), res = useApp((s) => s.textureResolution);
-  const target = useApp((s) => (s.exportFbx ? 'blender' : s.texturePreset));
+  const target = useApp(exportTarget);
   return (
     <>
       <div className="tsec"><span className="caps">Texture export</span><span className="hint">{targetInfo(target).label} · {size / 1024}K</span></div>
@@ -900,12 +997,37 @@ function LayersTab() {
             </div>
             <Layers />
           </div>
-        ) : <div className="vgtab"><Channels /></div>}
+        ) : view === 'channels' ? <div className="vgtab"><Channels /></div> : <div className="vgtab"><History /></div>}
       </div>
     </div>
   );
 }
-const STACK_VIEWS = [['layers', 'Layers'], ['channels', 'Channels']] as const;
+const STACK_VIEWS = [['layers', 'Layers'], ['channels', 'Channels'], ['history', 'History']] as const;
+
+/** Photoshop's History panel: the paint steps, oldest first; a click travels there by undoing / redoing the ones in
+ *  between, and the footer is the same Ctrl+Z / Ctrl+Shift+Z (labels are the step numbers: steps carry no names). */
+function History() {
+  useApp((s) => s.paintPanel); useApp((s) => s.paintRev);
+  const total = paintHistoryTotal(), current = paintStepCount(), labels = paintHistoryLabels();
+  return (
+    <div className="vgtab histpane">
+      <div className="tsec"><span className="hint">Paint history</span><span className="num">{current} / {total}</span></div>
+      <ul className="histlist" aria-label="Paint history steps">
+        {Array.from({ length: total + 1 }, (_, i) => (
+          <li key={i}>
+            <button className={i === current ? 'on' : ''} aria-current={i === current} title={`Step ${i}`} onClick={() => jumpPaintHistory(i)}>
+              {i === 0 ? 'Initial state' : labels[i - 1] || `Step ${i}`}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div className="histfoot">
+        <button onClick={undoPaint} disabled={!current} title="Ctrl+Z">Undo</button>
+        <button onClick={redoPaint} disabled={current >= total} title="Ctrl+Shift+Z">Redo</button>
+      </div>
+    </div>
+  );
+}
 
 /** The materials held on the Eyedropper: a round chip of the top fill's preview (or its solid colour) follows the
  *  pointer, and the ring lights up while it is over a part, island or face a click would apply it to. */

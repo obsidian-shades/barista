@@ -206,6 +206,29 @@ S('Receiver', 'rm-arcane-a19-frame', 'Arcane Arms Frame Mark', 1024, 130,
 S('Receiver', 'rm-arcane-a19-barrel', 'Arcane A19 Barrel', 1024, 800,
   T(512, 440, '9×19', { size: 470, ls: 10, a: 'middle', max: 940 }) + T(512, 700, A19, { f: 'M', size: 190, ls: 14, a: 'middle', max: 940 }),
   { size: 7, tags: ['barrel', 'pistol', 'arcane'], notes: 'Barrel hood: calibre and the matching serial, seen through the ejection port.' });
+// Aegis Armory 77: a second pistol set, printed white on a candy-red slide (same proportions as the A19 marks)
+const AEGIS = 'SN-9948210';
+const aegis = (c = W) => path('M0 8H28L50 60L72 8H100L60 96H40ZM36 8H64L50 40Z', { fill: c, rule: 'evenodd' }) + poly([[14, 0], [86, 0], [80, 4], [20, 4]], c);
+S('Receiver', 'rm-aegis-77', 'Aegis-77 Slide', 1024, 200,
+  T(512, 152, 'AEGIS-77', { f: 'P', size: 168, ls: 18, a: 'middle', max: 1000 }),
+  { size: 18, engrave: 0.1, tags: ['slide', 'pistol', 'aegis'], notes: 'Pistol slide mark: the model name in wide silver letters.' });
+S('Receiver', 'rm-aegis-77-badge', 'Aegis-77 Badge', 1024, 300,
+  at(16, 30, 250, aegis()) + T(318, 168, 'AEGIS-77', { f: 'P', size: 150, ls: 8, max: 690 }) + T(322, 270, 'ARMOR', { f: 'P', size: 78, ls: 26, max: 420 }),
+  { size: 8, engrave: 0.1, tags: ['logo', 'slide', 'pistol', 'aegis'], notes: 'Maker emblem with the model and maker beside it, for the slide\'s rear.' });
+S('Receiver', 'rm-aegis-77-serial', 'Aegis-77 Serial', 1024, 160,
+  T(512, 122, AEGIS, { f: 'B', size: 140, ls: 10, a: 'middle', max: 1000 }), { size: 9, engrave: 0.15, tags: ['serial', 'pistol', 'aegis'], notes: 'The serial, printed.' });
+S('Receiver', 'rm-aegis-77-plate', 'Aegis-77 Serial Plate', 1024, 300,
+  box(10, 10, 1004, 280, { sw: 12, r: 26 }) + at(60, 50, 100, aegis()) + T(560, 196, AEGIS, { f: 'B', size: 150, ls: 10, a: 'middle', max: 760 }),
+  { size: 8, engrave: 0.15, tags: ['serial', 'plate', 'frame', 'pistol', 'aegis'], notes: 'The frame\'s serial plate.' });
+S('Receiver', 'rm-aegis-77-frame', 'Aegis Armory Frame Mark', 1024, 130,
+  T(512, 100, 'AEGIS ARMORY  ·  9×19  ·  MODEL 77', { f: 'BB', size: 84, ls: 6, a: 'middle', max: 1010 }),
+  { size: 16, engrave: 0.15, tags: ['frame', 'pistol', 'aegis'], notes: 'Maker and model on the frame.' });
+S('Receiver', 'rm-aegis-77-barrel', 'Aegis-77 Barrel', 1024, 800,
+  T(512, 440, '9×19', { size: 470, ls: 10, a: 'middle', max: 940 }) + T(512, 700, AEGIS, { f: 'B', size: 170, ls: 10, a: 'middle', max: 940 }),
+  { size: 7, tags: ['barrel', 'pistol', 'aegis'], notes: 'Barrel hood: calibre and serial, seen through the ejection port.' });
+S('Receiver', 'rm-aegis-77-emblem', 'Aegis-77 Emblem', 512, 512,
+  at(136, 20, 240, aegis()) + T(256, 360, 'AEGIS-77', { size: 104, ls: 6, a: 'middle', max: 480 }) + T(256, 470, 'ARMORY', { f: 'BB', size: 80, ls: 22, a: 'middle', max: 480 }),
+  { size: 6, engrave: 0.15, tags: ['logo', 'slide', 'pistol', 'aegis'], notes: 'Maker emblem over the model name, for the slide\'s rear.' });
 
 // Controls: selector, sight and control markings
 const arcWords = (cx, cy, r, words, a0, a1, size) => words.map((w, i) => {
@@ -463,7 +486,7 @@ S('Industrial', 'ind-lockout', 'Lockout', 1024, 380,
 
 // ---------- render ----------
 const page = (s) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s.width}" height="${s.height}" viewBox="0 0 ${s.width} ${s.height}">
-<style>${[['S', 'AllertaStencil-Regular'], ['B', 'BarlowCondensed-ExtraBold'], ['BB', 'BarlowCondensed-Bold'], ['M', 'ShareTechMono-Regular']].map(([f, n]) => `@font-face{font-family:${f};src:url(${FONTS}/${n}.ttf)}`).join('')}</style>
+<style>${[['S', 'AllertaStencil-Regular'], ['B', 'BarlowCondensed-ExtraBold'], ['BB', 'BarlowCondensed-Bold'], ['M', 'ShareTechMono-Regular'], ['P', 'MPLUS1p-Bold']].map(([f, n]) => `@font-face{font-family:${f};src:url(${FONTS}/${n}.ttf)}`).join('')}</style>
 ${s.svg}
 <script><![CDATA[document.fonts.ready.then(()=>{for(const t of document.querySelectorAll('text[data-max]')){const m=+t.getAttribute('data-max');if(t.getComputedTextLength()>m){t.setAttribute('textLength',m);t.setAttribute('lengthAdjust','spacingAndGlyphs')}}})]]></script></svg>`;
 

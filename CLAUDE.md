@@ -15,12 +15,19 @@ UVs are always computed on the real mesh's own triangles, never projected from a
 `symmetry` a part with exactly one mirror plane is solved on one half and mirrored; a plane drawn in the editor (UV Magician's
 "Symmetry plane" tool: move/rotate the gizmo, then Apply → `PartIn.symmetry`) is used as drawn — the normal kept, the distance moved onto
 the nearest layer of vertices, details with no partner charted once — so a near-symmetric model still gets the mirrored layout.
+`copies` a part that is an earlier part moved and turned (same vertices onto vertices under a translation, else a proper
+rotation of the principal axes; same edges, polygons and hand seams) is not solved: it takes that part's islands, so identical
+parts get identical nets (test `copies_share_one_layout`). ponytail: a copy turned about a round part's own axis is missed (no
+axes to match by), and each copy still packs on its own (no stacking).
 `mesh` weld + make winding consistent/outward (a closed piece by signed volume; an open piece keeps the side most of its faces had in the file, `orient`, test `open_pieces_keep_the_files_side`: an open piece's volume depends on where the model sits), deterministic `Map`/`Set`; a soup's flat convex triangle pairs are read back as one polygon (`recover_quads`), so no seam runs down a diagonal the file never drew · `region` charts like an artist blocks out hard surface:
 per shell a box frame from its big flat faces; smooth simple regions (disk, ring, sphere, torus) stay whole, boxy/tangled ones split into
 flat patches labelled by the side they face, Potts-smoothed (ICM: area×(1−cos) vs shared border) so groove walls and bevels stay on
 the flank they're cut into · `chart` per chart: closed genus-1 → `torus` (harmonic one-forms, seamless, re-cut to the reduced lattice
 cell = rectangle), closed otherwise → cut open, holes → `flatten_slim` (projection start, SLIM without flips or outline crossing) else
-seam to another border, disk → `flatten` (LSCM then ARAP, both on a prefactored envelope Cholesky, `Chol`); unfolds flat but overlaps → `carve` (paper-model
+seam to another border, disk → `flatten` (LSCM then ARAP, both on a prefactored envelope Cholesky, `Chol`); every open chart is also tried
+cut round (`ring_split`: the level, in distance from its first border, of its most curved inside vertex; a face all on
+the level, a cap, goes above) and the cheaper kept, so a turned part (a cartridge case) parts at its crease rings into
+bands instead of one tube torn or carved to fit, the same way whatever its proportions (test `a_bottleneck_comes_apart_at_its_shoulder`); unfolds flat but overlaps → `carve` (paper-model
 regrow on that unfolding into pieces that don't overlap themselves, exact triangle tests; each piece keeps the unfolding, SLIM-relaxed
 from there; flipped or too-stretched pieces solved again; then `reattach` fills each small piece back into the one it came from,
 squashed, whenever that stretch costs less than the seam); clean but stretched → cone-tip seam; still bad → `split`, kept only if cheaper than the stretch (`seam_weight`).
@@ -88,6 +95,15 @@ Pack (u32 JSON length, JSON, then u32 name length, name, u32 data length, data);
 `{path, rev, stale, written}` out) and `project-open` (`{path?, recover?}` in, Pack `{path, rev, doc}` out), Tauri commands
 of the same names (raw body / `ipc::Response`; the Pack still stages in 8 MB pieces). The engine shows the Open / Save
 dialogs itself (`rfd`), so the browser editor and the app match.
+**Explorer thumbnails**: every save writes blob `thumb` (a 256 px PNG of the visible parts in their paint, matview.ts
+`modelShot`; skipped until the material view's light has loaded, and in Node). `thumbs/` is the shell extension DLL that shows
+it (`IThumbnailProvider` + `IInitializeWithFile`, `DisableProcessIsolation`, so it runs inside explorer.exe: it catches panics);
+a project saved without one is drawn there on the CPU (`thumbs/src/draw.rs`, ~25 ms: `out/<i>/positions` + `out/<i>/uvs`
+— not `part/<i>/uv`, which didn't line up with the saved paint — and the saved `comp_color` tiles, else grey);
+Explorer keeps the DLL loaded, so to rebuild it rename the loaded one aside (`.dll.old`) and restart Explorer;
+`regsvr32 thumbs\target\release\barista_thumbs.dll` registers it for the current user (`/u` removes), the installer does
+the same (`src-tauri/installer.nsh`, the DLL a bundle resource; `pnpm app` / `app:build` build it first). Test: `cargo test
+--release --manifest-path thumbs/Cargo.toml`.
 `docOf` / `docFrom` (project.ts) are the store's document: source, unit, params, parts (soup / poly / sides / normals /
 uv as blobs, seams and flags in JSON), the engine result (`out/<i>/…`), pins, scene, paint settings, and per part its
 texture set's stack (`SavedSet`, paint.ts `saveSet` / `restoreSet`) with each layer buffer as 256 px tiles
@@ -113,7 +129,7 @@ needs `core:window:allow-destroy`; browser `beforeunload`). A freshly opened mod
 environment map's arrival asks for is not a paint edit); opening frees the previous document's texture sets (their
 WebGL textures), resets Unfold, and unwraps the parts Poly Doc left mesh-only, so a reopened project never comes back
 with every UV at 0. Opening frames the model by snapping the camera to its bounds (`FitOnOpen`, not drei's animated
-`Bounds`: these models sit thousands of units from the origin, and a fit made before the canvas had a size — or one
+`Bounds`: projects from before import centring sit thousands of units from the origin, and a fit made before the canvas had a size — or one
 that only fitted its first layout — left the view pointed at empty space). Real project benchmark: with the engine
 running, `node --max-old-space-size=8192 tools/project-bench.ts C:\path\Gun_Low.barista` opens a **copy** (the original is
 never written), checks that a save with no edits writes nothing, saves a dab incrementally, and reopens the copy to compare
@@ -126,9 +142,22 @@ The editor paints at a working resolution (the set's size); File › Export… (
 and `src/exporting.ts`: the four presets plus Blender ready, each card saying what it writes (generic = every map and an ORM;
 Unreal = DX normal + ORM; HDRP = MaskMap R metal / G AO / B 0 / A smoothness; URP = Metallic/Smoothness; Blender = generic maps
 plus the FBX with each part's material linked to its PNGs: `ExportPart.maps` → FBX Texture + Video on DiffuseColor /
-ReflectionFactor / ShininessExponent / NormalMap, which Blender's importer wires itself). Its settings are the size (to 16K),
-which parts (visible / selected / all), the gutter (padding in texels; Auto = max(4, size/64)) and Triangulate. The Maps tab
-and the File menu's quick entries only open that dialog. Exporting saves the project (its file, or the autosave folder before
+ReflectionFactor / ShininessExponent / NormalMap, which Blender's importer wires itself). **glTF (.glb)** = only
+`{base}-textured.glb` (never `{base}.glb`: a glTF source may sit beside it): `files.toGlb` writes the mesh in metres (v
+flipped, triangles only), a skin when rigged (joints as local TRS, four strongest bones a vertex) and a metal / rough
+material per set whose images name the maps (`ExportPart.pbr`: BaseColor, ORM as both metallicRoughness and occlusion
+— glTF's own packing — and Normal); the engine's `embed_glb` moves each named PNG into the binary chunk after writing
+the maps, then removes the loose PNGs (the .glb is the one file; test in `an_atlas_exports_one_set_of_maps`; `files.check.ts` reads a .glb back through three's GLTFLoader).
+The Model tab's glTF of painted parts is that same export (`exportTextures('gltf')`, whatever card Textures is on); with
+no painted part in scope it downloads a plain one from the browser (`exportGlb`, `-unwrapped.glb`, grey materials). Its settings are the size (to 16K),
+which parts (visible / selected / all), the gutter (padding in texels; Auto = max(4, size/64)) and Triangulate. Every map in
+the dialog's "What gets written" list has a checkbox (All / None; the choice is remembered per destination in localStorage
+`exportMaps`): `ExportReq.maps` names the suffixes to write and the engine's `write_maps` skips the rest, so a quick look
+can be Base Color + Normal only. The generic set also writes **Emissive** and **User** when the set has those channels, and **AmbientOcclusion** (the
+bake's AO) and **Opacity** (the painted map when the set has the channel, else the composite's coverage, `Out.covered`);
+AO is not a paintable channel yet, and a
+.glb / Blender-ready export leaves those extra maps out (its material names no such map). A .glb or a Blender-ready export ignores the selection: its material names every map, so it
+writes them all. The Maps tab and the File menu's quick entries only open that dialog. Exporting saves the project (its file, or the autosave folder before
 the first save), then sends `texture-export` a Pack: `ExportReq` (project path, `size`, preset, prefix, part indices, `padding`,
 each fill's map URLs, each decal's URL and each relief decal's three maps) plus the FBX. The engine reads the `.barista`, and per part at the export size:
 `Mesh::owners` (each texel's triangle, paint.ts `raster` with `bordersOf` tolerances, first triangle wins, bands in parallel),
@@ -287,10 +316,13 @@ are off there. Checks: `node src/polygeo.check.ts` (every tool on small grids), 
 torus are all green; pole fans, long flat strips and 12-sided curves pass; defects and inside-out shells are still caught). The engine's
 test cube is half wound inward (the engine fixes winding), so Mesh Check rightly reports 96 flipped there. Design notes and sources:
 `docs/health.md`.
+**Origin**: `readParts` moves the model's box centre to 0,0,0 on import (Replace model moves the new file back onto
+the project's own centre so paint and pairing line up); every model export (FBX, OBJ, Blender ready) shifts the parts and
+bones by the whole model's middle (`exportShift`, all parts not just those in scope), so old projects export centred too.
 Export (FBX and OBJ) writes the polygons: `files.faceLoops` joins each polygon's triangles back into one loop in winding order; a
 polygon with a seam inside (its corners would need two UVs) or a hole in its outline (dropped degenerate triangles) goes out as
 triangles. Normals: the file's own per corner (`polyedit.outNormals`; Move carries them, `carryNormals`; a rebuilding
-tool drops them), else smooth within `sharp`. File › Triangulate on export (`triangulate`) writes triangles for baking. Check: `node src/files.check.ts`.
+tool drops them; one pointing against its output triangle, an inside-out shell the engine turned, is turned with it), else smooth within `sharp`. File › Triangulate on export (`triangulate`) writes triangles for baking. Check: `node src/files.check.ts`.
 Agents: `node tools/polydoc.ts <in.fbx> [--detail] [--part NAME] [--do OP]... [-o out.fbx]` runs Poly Doc headless
 (same modules; one report line per part, ~1-2k tokens for a whole model). Ops (header of the file): clean (duplicate faces;
 back-to-back zero-area flaps both go), flip (n-gons with earcut slivers re-triangulated by Lawson flips), delpoly:IDs (internal
@@ -318,17 +350,40 @@ fill's preview follows the pointer and the target for the options bar's Face / I
 next click applies them (`applyGrab`): Whole Part replaces that part's own material layers, a face / island / surface adds
 them masked there — or, where the same stack is already applied on that part (`sameStack`: names and settings), widens
 those layers' masks / clips, so ten faces are one set of layers; Esc drops the stack (`dropMaterials`), and each apply is one undo step — or **Color**, which samples
-base colour, roughness and metallic. Shift adds, Alt takes away; Ctrl+click picks the part (opens it in the Parts tree), and painting a part makes it the active one. The texture view's Part / All changes only from its own buttons (an atlas model opens in All); in a shared atlas each part's set draws clipped to its own triangles, a click goes to the part under it, and a Brush / Eraser stroke there paints every part in the square (`atlasMates`, one undo step, CPU path). Ctrl+A select all,
+base colour, roughness and metallic. Shift adds, Alt takes away; Ctrl+click picks the part (opens it in the Parts tree), and painting a part makes it the active one. **Smart materials** (`src/smartmaterials.ts`, localStorage `smartMaterials`) are the
+same stack made reusable: the layer bar's layers button saves the active part's fills, solids, generators and bevels under
+the part's name (settings only — hand paint, decals and generator masks stay behind), and the library strip above the layer
+list applies one to the active part through `applyGrab`'s Whole Part path (its own paint and decals stay) or deletes it; a
+`blob:` fill needs the target project to hold the same asset. Check: `node src/smartmaterials.check.ts`. The texture view's Part / All changes only from its own buttons (an atlas model opens in All); in a shared atlas each part's set draws clipped to its own triangles, a click goes to the part under it, and a Brush / Eraser stroke there paints every part in the square (`atlasMates`, one undo step, CPU path). Ctrl+A select all,
 Ctrl+D deselect, Ctrl+Shift+I invert, Alt+Backspace fill selection (no selection: the layer), Delete clear, Ctrl+J duplicate,
 Ctrl+Shift+N new layer, Ctrl+[ ] move layer, [ ] brush size, Ctrl+Z / Ctrl+Shift+Z (20 steps across sets, copy-on-write
 layers; a step undone is kept for redo, a slider's step is taken by its first change, not its pointerdown, and a
 selection step shares the layers — an island pick is document-wide, so it must not copy every part's buffers). A dab on
 the model is a world-space sphere (triangles near it rasterised in UV), in the texture view a texel circle (size % of the
 texture); each texel takes a dab once (strongest weight) so triangle edges never show, and paint bleeds 1.5 px only across
-UV borders (`bordersOf`), so a face fill stops exactly at its edges inside an island. Panel (Layers tab, two columns; App widens the dock by `PARTS_W`): on the left the texture sets as a list of pictures of each part in its paint (`matview.partShot`, Parts paint mode), on the right a Layers | Channels toggle (`stackView`): Channels = the active part's PBR switch and channels (click one to see it in the texture view, `Channels` in Dock.tsx); Layers as Photoshop's (the selected layer's opacity / blend / fill / decal / generator settings unfolded under its row, click it again to fold; rows
+UV borders (`bordersOf`), so a face fill stops exactly at its edges inside an island. Panel (Layers tab, two columns; App widens the dock by `PARTS_W`): on the left the texture sets as a list of pictures of each part in its paint (`matview.partShot`, Parts paint mode), on the right a Layers | Channels | History toggle (`stackView`): Channels = the active part's PBR switch and channels (click one to see it in the texture view, `Channels` in Dock.tsx); History lists the paint steps (`paintStepCount` / `paintHistoryTotal`) and a click travels to one by undoing / redoing the steps in between (`jumpPaintHistory`), each step is labelled by the tool and the layer it worked on when it was taken (`paintHistoryLabels`; the tooltip gives the step number); **Layer folders** are the strip above the stack (`addFolder` files the picked layers, the folder's eye hides them via `layerOn`, folding only hides the rows, double-click renames, ↳ files the picked layers into it, delete unfiles); they are organizational, not compositing groups (layers keep their own opacity / blend), `SavedSet.folders` keeps them and the engine's `Folder` filters the export's `shown`; Layers as Photoshop's (the selected layer's opacity / blend / fill / decal / generator settings unfolded under its row, click it again to fold; rows
 with eye + thumbnail, drag to reorder, double-click renames; Ctrl / Shift+click picks several (`layerPick`, layer ids; `pickedLayers` falls back to the active one), and Delete / Duplicate / Ctrl+J / a picked row's eye act on all of them; Fill / Duplicate / New / Delete along the bottom), the list scrolling inside its column so that bar stays on screen; the Blend row edits the blend of the channel being viewed (`paintChannel`), as Substance's
 stack does: each channel keeps its own mode (`PaintLayer.blend` per channel; `DEFAULT_BLEND` normal for colour / rough /
-metal, height **adds** around mid grey, normals always the whiteout combine, so its select is disabled). The brush starts
+metal, height **adds** around mid grey, normals always the whiteout combine, so its select is disabled). The list is
+Photoshop's set (`BLEND_MODES` in paint.ts, 16 modes: darken / burn / dodge / lighten / soft and hard light / difference /
+exclusion / subtract …), and the same table is in `gpucomp.ts` and the engine's `blended`, so the viewport, the GPU
+composite and the export agree. A layer's mask has non-destructive **Levels** (`PaintLayer.maskFx`: black / white / gamma /
+`invert`, `maskValue`): every reader applies it, the mask's own pixels are never rewritten, `setMaskFx` follows All sets and
+the Mask section's Invert flips `maskFx` instead of the buffer. A layer's **content** has a non-destructive **filter
+stack** (`PaintLayer.filters`, `filtersOf`): `levels` (input black / white, gamma, output black / white, every channel)
+`hsl` (hue / saturation / lightness, colour only) and `contrast` (around mid grey, every channel) entries run in order
+before the blend — ↑ / ↓ reorder them, normals are not filtered;
+the layer panel's Filters section adds, edits, removes and copies / pastes them (`copyLayerFilters` / `pasteLayerFilters`),
+and the **Emissive** channel (Channels panel `+ Emit`, painted with the brush's colour, additive over black, its own
+`ts.emissive` texture, saved as `comp_emissive` and shown as `emissiveMap`; the GPU composite falls back for it, and the
+engine writes `Emissive.png`; `keepEmissive` keeps the channel when a fill or PBR switch rewrites the channel list),
+and the **User** channel (Channels `+ User`, a spare grayscale map painted with the brush colour's green, saved as
+`comp_user`, exported as `User.png`, not shown on the model), and the **Opacity** channel (Channels `+ Opacity`, white
+opaque / painted black cuts out, saved as `comp_opacity`, exported as `Opacity.png`, and cut out in Studio with
+`alphaMap` + `alphaTest`; without the channel the export's Opacity map is the composite's coverage),
+and `PaintLayer.levels` is the one-filter form
+`filtersOf` still honours. A set with filters falls back off the GPU composite, and the engine's `Filter` applies the
+same stack at export (test `levels_match_the_editor`). The brush starts
 on Base Color alone (`paint.on`), so a colour stroke leaves the material's roughness and metallic under it; tick Rough /
 Metal in the options bar to paint those too. Export is the engine's (see `## Texture export`), never the browser's. **Paint follows the mesh** (`paint.transferPaint`,
 store `carryPaint`): a part that lands on new UVs (`land`, a whole-model `solve`) carries its set across — each texel of the
@@ -402,11 +457,25 @@ store `colorOpen`, kept in localStorage) so the layer list gets the height. The 
 Panel design rules: section headers are `.tsec` everywhere (caps, hint at the right, a hairline), sizes and angles read with two significant
 figures (VanGogh.tsx `sig`: 18 · 4.2 · 0.55 · 0), choices are `.seg`, rows of actions `.pbtns`.
 Every other colour field is `ui/ColorPick.tsx` (never `<input type="color">`, which opens the OS dialog): a swatch opening Photoshop's picker as a top-layer popover (over the Scene popover) — saturation / brightness square, hue strip, hex (3 or 6 digits), R G B and H S B, the screen eyedropper, presets + the store's `recentColors`; new / original halves (click original to go back); Escape restores, Enter or a click away keeps; `onStart` takes the undo step (`beginPaintEdit`) before the first change.
-GPU composite (`src/gpucomp.ts`): any composite box of 256² or more (undo, opacity, visibility, blends, fills, generators, a stroke's commit) runs as shader passes, one per layer per channel in a float target (full-width bands, ~1024² a band), each layer's region uploaded into a reused scratch texture with `texSubImage2D` (three's update ranges only do RGBA), read back into the set's composite arrays (straight in when the box spans whole rows), so undo, save, export and every reader are unchanged; within 1 level of the CPU composite (rounding). A new viewport renderer drops its targets. Node and GPUs without float targets keep the CPU path. 2K, four PBR layers: ~300 ms in the software-GL pane vs ~3 s on the CPU.
+GPU composite (`src/gpucomp.ts`): any composite box of 256² or more (undo, opacity, visibility, blends, fills, generators, a stroke's commit) runs as shader passes, one per layer per channel in a float target (full-width bands, ~1024² a band), each layer's region uploaded into a reused scratch texture with `texSubImage2D` (three's update ranges only do RGBA), read back into the set's composite arrays (straight in when the box spans whole rows), so undo, save, export and every reader are unchanged; within 1 level of the CPU composite (rounding). A new viewport renderer drops its targets. Node and GPUs without float targets keep the CPU path. 2K, four PBR layers: ~300 ms in the software-GL pane vs ~3 s on the CPU. Check: open `/src/gpucomp.check.html` on the dev server in a browser with a GPU (every blend mode and mask levels, GPU against CPU; title ends ok / FAIL).
 GPU bakes (`src/gpubake.ts`): the per-texel loops run as shader kernels on the viewport's renderer (`gpuBake`: bands of 1024² texels, float inputs per texel, one pass per output, byte or float readback into the same CPU arrays): fills tri-planar (`TRIPLANAR`, per-triangle `triFrame`) and UV (`UVFILL`), generators' coverage (`GENERATOR`), the bevel (`BEVEL`: edges and their cell grid as an open-addressed table, `cellTable`; the first of two recorded triangles that leans wins), and the bake's AO (`AO`: 32 views' depth maps a chunk in one float atlas) and edge distances (`EDGES`). The CPU keeps rasterising (`raster`: same seam / crease coverage) and only records each texel's point and triangle; its loops stay the reference and Node's path. The generators' noise lattice hash is integer (`hashu`, the same in paint.ts, the shader and the engine's `layers::hashu`, pinned in `paint.check.ts` and `hashu_matches_the_editor`); the grip stipple keeps the old sin hash. Within 1 level of the CPU (AO within 0.03); RTX 4070 at 2K: bevel 6.3 s → 0.4 s, generators 0.7 → 0.25 s, UV fill 0.7 → 0.16 s, tri-planar 2.5 → 0.5 s, the bake 10 s → 1 s. A tri-planar fill's normal is the face normal plus each plane's detail along that plane's tangent / bitangent (UDN), so a flat map bakes (0, 0, 1) and the mesh's smooth / weighted shading survives; summing the planes' whole normals bent non-axis faces up to ~20° into facets (`paint.check.ts`: a flat map keeps a tilted face; engine `fill_at` the same). Check: open `/src/gpubake.check.html` on the dev server in a browser with a GPU (title ends ok / FAIL). Still CPU: decal and grip-shape bakes (footprint-sized), selection grow, the stroke replay, the engine's export.
 GPU brush (`src/gpupaint.ts`): a live stroke is stamped into a render target the model shows directly, then replayed on the CPU on release; it takes the plain brush, strokes inside a selection (the mask as a texture) and the eraser on the bottom colour layer (painted toward the unpainted base), and the texture view reads it back shrunk to 512 on the GPU. Fill / decal masks, blends, layers above and atlas strokes stay on the CPU.
 Brush cursor (Substance's): on the model two rings on the face under the mouse (`BrushCursor`: dashed = the dab's
-reach, solid = hardness), in the texture view CSS rings at the mouse. Bake (`src/bake.ts`, Mesh Maps panel, every visible part,
+reach, solid = hardness), in the texture view CSS rings at the mouse. **Brush menu** (F5 or the options bar's chip, `shell/BrushMenu.tsx`, `src/brush.ts`): Photoshop's picker as a popover
+anchored under the chip, not a window, laid out like Photoshop's: the tip preview with Size and Hardness on top, a search
+field, then collapsible folders of brushes drawn as strokes — General Brushes (9 procedural presets), Alpha Stamps · CC0
+(all 80 of `public/assets/brushes`, SubCraft's starter pack: 512 px + thumbnails, `CREDITS-CC0.txt` beside them) and My
+Brushes (the user's saved ones, localStorage `brushPresets`, same name replaces). The gear folds out Flow, Spacing, Angle,
+Roundness, Scatter, Size / Flow jitter, the pressure→size / pressure→flow switches, radial symmetry (2–16 copies about
+the model's middle on X/Y/Z, `paint.radial` / `radialAxis`; each dab is stamped again turned by `radialPoint`) and Save. Angle / roundness turn and
+flatten the tip in the screen plane (the camera basis `view3d.frame`, or the UV axes in the texture view); scatter and the
+jitters are per stamp inside `dab` / `dabUV`. The GPU live-stroke shader only knows the plain tips, so any dynamic falls
+back to the CPU dab (paint still exact). A click outside dismisses it and the click still paints (the first drag
+after picking a brush is not swallowed); picking a brush leaves it open. Credits live only in Help › About.
+Image stamps are sampled screen-aligned (the camera's right/up via `view3d.frame`) so one stamp stays one image across
+triangles; they paint on the CPU (the live-stroke shader falls back), and `alphaAt` in brushAlphas.ts is pinned by both
+check files. Spacing is a share of the dab's diameter (12.5% is the old quarter-radius step), read by `paintDrag`. Help ›
+About (`shell/AboutDialog.tsx`) carries the brush-alphas credit. Bake (`src/bake.ts`, Mesh Maps panel, every visible part,
 every part occluding the others): AO the GPU way, the model's depth from 96 directions (orthographic, an offscreen
 renderer), per texel the cosine-weighted share of its sky seen (texel point + face normal from `surfaceOf`, lifted 1.5
 depth texels); edge maps = distance to the nearest hard convex / concave edge over its strength (hard = where the
@@ -495,8 +564,8 @@ deselects it (layer untouched) and Delete takes the layer out; `node src/pick.ch
 (fills, solids, generators and bevel held on the cursor, applied whole-part or masked to an island, decals and hand paint left
 behind, one undo step each, Esc dropping it); `node
 src/paintundo.check.ts` drives the store's own undo against a stroke that starts
-before the banded composite finishes. Next: layer masks, groups / passthrough, normal / height (and baking from a high poly),
-packed exports (Unreal ORM, Unity mask map).
+before the banded composite finishes. Next: high-poly normal / AO bake (cage, ray distance), folders as real groups (opacity / blend / mask,
+pass-through), tile-granular dirty compositing, Specular and paintable AO channels, Emissive / Opacity in the glTF / FBX material.
 
 ## Geppetto (fourth workspace: rigging; `src/rig.ts`, `src/autorig.ts`, `src/panels/Geppetto.tsx`, `src/views/RigView.tsx`)
 Quick hard-surface rigging (robots, pistons, weapons): Poly Doc's frame (strip | 3D | panel), no unwrap on entry. Bones

@@ -12,6 +12,7 @@
 //! 5. pack each part's nets into its own unit square (or all parts into one, `one_atlas`) at one texel density (`pack`)
 pub mod abf;
 pub mod chart;
+pub mod copies;
 pub mod edit;
 pub mod flatten;
 pub mod ideal;
@@ -235,8 +236,12 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
         .map(|(i, q)| mesh::Mesh::from_soup(&q.positions).map(|mut m| { m.set_polys(&q.polys); m }).map_err(|e| named(i, e)))
         .collect::<Result<Vec<_>, _>>()?;
     #[allow(clippy::type_complexity)]
-    let per_part: Vec<(Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>, judge::Raw)> = meshes.par_iter().enumerate().map(|(i, m)| {
-        let seams = m.edges_at(&parts[i].seams);
+    let hand: Vec<mesh::Set<u64>> = meshes.par_iter().zip(parts).map(|(m, q)| m.edges_at(&q.seams)).collect();
+    // a part that is another moved and turned (a box of identical cases) takes that part's islands, not a solve of its own
+    let copy_of = copies::find(&meshes, &hand);
+    let solved: Vec<Option<(Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>, judge::Raw)>> = meshes.par_iter().enumerate().map(|(i, m)| {
+        if copy_of[i].is_some() { return None; }
+        let seams = hand[i].clone();
         // a part with a left and a right comes out as two mirrored halves (`symmetry`). The mirror seam may not run
         // inside a polygon: a quad read back from a soup is one too, and mirroring it split more charts than it saved
         // on the gun benchmark (156 nets and 69 dead ends against 131 and 37 with symmetry held off there).
@@ -279,7 +284,14 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
             }
         };
         for s in &mut v { s.part = i; }
-        (v, nets, twins, judge)
+        Some((v, nets, twins, judge))
+    }).collect();
+    let per_part: Vec<_> = (0..meshes.len()).map(|i| match &copy_of[i] {
+        Some((a, map)) => {
+            let (v, nets, twins, judge) = solved[*a].as_ref().unwrap();
+            (copies::islands(&meshes[*a], &meshes[i], map, v, i), nets.clone(), twins.clone(), *judge)
+        }
+        None => solved[i].clone().unwrap(),
     }).collect();
     // number nets across parts; an island's id in the output is its net's
     let (mut isl, mut net, mut twins, mut count, mut seams) = (Vec::new(), Vec::new(), Vec::new(), 0, judge::Raw::default());

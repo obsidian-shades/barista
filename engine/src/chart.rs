@@ -5,6 +5,7 @@ use crate::Params;
 use rayon::prelude::*;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use std::f64::consts::TAU;
 
 #[derive(Clone)]
 pub struct Island {
@@ -107,7 +108,53 @@ fn cool(m: &Mesh, s: &mut Island, tol: f64) {
 const MAX_TUBE_STRETCH: f64 = 0.5;
 
 /// Returns the islands and their cost: Σ stretch × area, plus `seam_weight` × length of every split seam.
-pub(crate) fn solve(m: &Mesh, tris: Vec<u32>, mut cut: Set<u64>, p: &Params) -> (Vec<Island>, f64) {
+/// An open chart is also tried cut round at its most curved ring (`ring_split`), and the cheaper kept.
+pub(crate) fn solve(m: &Mesh, tris: Vec<u32>, cut: Set<u64>, p: &Params) -> (Vec<Island>, f64) {
+    let ring = ring_split(m, &tris, &cut);
+    let whole = solve_as(m, tris, cut.clone(), p);
+    let Some(bands) = ring else { return whole };
+    let seam = p.seam_weight * seam_length(m, &bands);
+    if seam >= whole.1 { return whole; }
+    let kids: Vec<(Vec<Island>, f64)> = bands.into_par_iter().map(|t| solve(m, t, cut.clone(), p)).collect();
+    let cost = seam + kids.iter().map(|k| k.1).sum::<f64>();
+    if cost < whole.1 { (kids.into_iter().flat_map(|k| k.0).collect(), cost) } else { whole }
+}
+
+/// An open chart (a tube, or a cup closed at one end) cut round where its curvature sits: along the level, in
+/// distance from its first border, of the inside vertex whose angles sum furthest from 360°. A turned part (a
+/// cartridge case's body, shoulder and neck) comes apart at its crease rings into bands that each unroll flat,
+/// instead of one tube torn to fit; a straight tube has no such vertex, a cone's tip no level below it. Two pieces,
+/// polygons whole, or none.
+fn ring_split(m: &Mesh, tris: &[u32], cut: &Set<u64>) -> Option<Vec<Vec<u32>>> {
+    let l = local_mesh(m, tris, cut);
+    if l.loops.is_empty() || l.chi() != 2 - l.loops.len() as i64 { return None; }
+    let sum = angle_sums(m, &l);
+    let v = (0..l.nv).filter(|&v| !l.on_b[v]).max_by(|&x, &y| (TAU - sum[x]).abs().total_cmp(&(TAU - sum[y]).abs()))?;
+    if (TAU - sum[v]).abs() < 1e-3 { return None; }
+    let (d, _, _) = dijkstra(&vert_adj(m, &l), &l.loops[0], |_| false);
+    // below: under the level with a corner off it; a face lying all on the level (a cap closing the ring) is above
+    let (lo, hi) = (d[v] - 1e-6, d[v] + 1e-6);
+    let lower: Set<u32> = l.t.iter().zip(&l.tris)
+        .filter(|(t, _)| t.iter().all(|&k| d[k as usize] <= hi) && t.iter().any(|&k| d[k as usize] < lo)).map(|(_, &g)| g).collect();
+    let pieces = whole(m, components(m, tris, |t| lower.contains(&t)));
+    (pieces.len() == 2).then_some(pieces)
+}
+
+/// Per local vertex, the sum of its triangles' angles there.
+fn angle_sums(m: &Mesh, l: &Local) -> Vec<f64> {
+    let mut sum = vec![0.; l.nv];
+    for tri in &l.t {
+        for k in 0..3 {
+            let a = m.pt(l.orig[tri[k] as usize]);
+            let b = sub(m.pt(l.orig[tri[(k + 1) % 3] as usize]), a);
+            let c = sub(m.pt(l.orig[tri[(k + 2) % 3] as usize]), a);
+            sum[tri[k] as usize] += norm(cross(b, c)).atan2(dot(b, c));
+        }
+    }
+    sum
+}
+
+fn solve_as(m: &Mesh, tris: Vec<u32>, mut cut: Set<u64>, p: &Params) -> (Vec<Island>, f64) {
     let area: f64 = tris.iter().map(|&t| m.a[t as usize]).sum();
     let (mut cuts, mut holes, mut whole) = (0, 0, None);
     loop {
@@ -894,15 +941,7 @@ fn loop_cut(m: &Mesh, l: &Local) -> Vec<u64> {
 
 /// Interior vertex whose angles sum furthest from 360° (a cone tip), if any is far enough to matter.
 pub fn worst_defect(m: &Mesh, l: &Local) -> Option<u32> {
-    let mut sum = vec![0.; l.nv];
-    for tri in &l.t {
-        for k in 0..3 {
-            let a = m.pt(l.orig[tri[k] as usize]);
-            let b = sub(m.pt(l.orig[tri[(k + 1) % 3] as usize]), a);
-            let c = sub(m.pt(l.orig[tri[(k + 2) % 3] as usize]), a);
-            sum[tri[k] as usize] += norm(cross(b, c)).atan2(dot(b, c));
-        }
-    }
+    let sum = angle_sums(m, l);
     // ponytail: fixed 0.5 rad threshold; noisy scanned meshes may want it as a parameter
     let mut best = None;
     let mut bd = 0.5;

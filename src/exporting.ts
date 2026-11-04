@@ -23,11 +23,14 @@ export interface TargetInfo {
 
 const genericMaps: MapSpec[] = [
   { file: 'BaseColor.png', holds: 'Base colour, sRGB' },
+  { file: 'Emissive.png', holds: 'Emissive light, sRGB', when: 'Emissive' },
+  { file: 'User.png', holds: 'Grey, a spare map for the engine', when: 'User' },
   { file: 'Normal.png', holds: 'Tangent-space normal, OpenGL (+Y up), linear' },
   { file: 'Roughness.png', holds: 'Grey, linear', when: 'Roughness' },
   { file: 'Metallic.png', holds: 'Grey, linear', when: 'Metallic' },
   { file: 'Height.png', holds: 'Grey, mid grey = flat', when: 'Height' },
   { file: 'AmbientOcclusion.png', holds: 'Grey, white = open' },
+  { file: 'Opacity.png', holds: 'Grey, white where the surface is painted (the composite’s coverage)' },
   { file: 'ORM.png', holds: 'R = AO, G = Roughness, B = Metallic' },
 ];
 
@@ -44,6 +47,12 @@ export const EXPORT_TARGETS: TargetInfo[] = [
     summary: 'The generic maps, and an FBX that links them',
     detail: 'The generic set, and an FBX beside it whose materials point at the PNGs — Blender’s own FBX import comes in fully textured, with no material to wire by hand.',
     normal: 'OpenGL (+Y up)', maps: genericMaps,
+  },
+  {
+    id: 'gltf', label: 'glTF (.glb)', target: 'Godot · three.js · web · UE5 · Unity glTFast',
+    summary: 'One .glb: mesh, material and maps inside',
+    detail: 'One .glb holding the mesh, its metal / rough material and its maps: base colour, ORM (glTF reads it as packed here: R occlusion, G roughness, B metallic) and the OpenGL normal. It arrives fully textured, as one file, with no PNGs beside it. Triangles only: glTF has no quads and no height map.',
+    normal: 'OpenGL (+Y up)', maps: [],
   },
   {
     id: 'unreal', label: 'Unreal Engine', target: 'UE4 · UE5',
@@ -87,5 +96,6 @@ export const targetInfo = (id: ExportTarget): TargetInfo => EXPORT_TARGETS.find(
 /** The File menu's one-line explanations; the same words as the cards. */
 export const targetTitle = (id: ExportTarget): string => {
   const t = targetInfo(id);
-  return `${t.summary}. ${t.maps.map((m) => m.file.replace('.png', '')).join(', ')}. ${t.normal} normal.`;
+  const maps = t.maps.map((m) => m.file.replace('.png', '')).join(', ');
+  return `${t.summary}. ${maps ? `${maps}. ` : ''}${t.normal} normal.`;
 };

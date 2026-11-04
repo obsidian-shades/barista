@@ -8,7 +8,7 @@ import { partShot } from '../matview';
 import {
   alignSeamsSel, averageScalesSel, circleBoundarySel, clearSeams, clearSymPlane, copyShapeSel, editSymPlane, mergeSel, normalizeSel, offsetBoundarySel, orientSel, orientWorldSel,
   pasteShapeSel, pickPaintChannel, pickPaintPart, rectifySel, selectAll, selectFlipped, selectMirror, selectPart, partsMenu, clearAllSeams, selectSide, selectSimilar, selectZeroArea,
-  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, shuffleSel, sortSel, stackSel, stretchSel, straightenSel, symmetrizeSel, texSet,
+  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, toggleEmissive, toggleUser, toggleOpacity, shuffleSel, sortSel, stackSel, stretchSel, straightenSel, symmetrizeSel, texSet,
   unwrap, useApp,
 } from '../store';
 
@@ -135,6 +135,12 @@ export function Channels() {
         <span className="hint">{part.name}</span>
         <button className="pbr" aria-pressed={pbr} title={pbr ? 'Back to Base Color only' : 'Add Roughness, Metallic, Normal and Height (PBR metal/rough, what glTF, Unity and Unreal read)'}
           onClick={() => setPbr(i, !pbr)}>{pbr ? 'PBR' : '+ PBR'}</button>
+        <button className="pbr" aria-pressed={ts.channels.includes('emissive')} title="Add or remove the Emissive channel: an RGB map the brush paints with the current colour (additive over black), saved and exported as its own map"
+          onClick={() => toggleEmissive(!ts.channels.includes('emissive'))}>{ts.channels.includes('emissive') ? 'Emit' : '+ Emit'}</button>
+        <button className="pbr" aria-pressed={ts.channels.includes('user')} title="Add or remove the User channel: a spare grayscale map painted with the brush colour, saved and exported as User.png"
+          onClick={() => toggleUser(!ts.channels.includes('user'))}>{ts.channels.includes('user') ? 'User' : '+ User'}</button>
+        <button className="pbr" aria-pressed={ts.channels.includes('opacity')} title="Add or remove the Opacity channel: white is opaque, painted black cuts the surface out; exported as Opacity.png"
+          onClick={() => toggleOpacity(!ts.channels.includes('opacity'))}>{ts.channels.includes('opacity') ? 'Opacity' : '+ Opacity'}</button>
       </div>
       <ul className="layers channels" aria-label="Channels: click one to see it in the texture view">
         {(['material', ...ts.channels, ...(ts.bake ? ['ao', 'curv'] : [])] as Shown[]).map((ch) => (

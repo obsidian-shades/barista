@@ -106,7 +106,7 @@ function materialOf(s: TexSet, ao: boolean) {
   });
 }
 /** `mesh` in the shared light and environment (and Lift's fill), on the empty-texture ground. */
-function sceneOf(pm: THREE.Texture, mesh: THREE.Mesh, lift: number) {
+function sceneOf(pm: THREE.Texture, mesh: THREE.Object3D, lift: number) {
   const f = fillOf(lift), scene = new THREE.Scene(), sun = new THREE.DirectionalLight('#ffffff', look.sun), fill = new THREE.DirectionalLight('#ffffff', f.sun);
   scene.background = new THREE.Color(EMPTY);
   scene.environment = pm;
@@ -139,6 +139,30 @@ export function partShot(s: TexSet, positions: ArrayLike<number>, uvs: ArrayLike
   const url = r.domElement.toDataURL();
   pics.set(s, { key, url });
   return url;
+}
+/** The whole model as the project's file picture (Windows Explorer's thumbnail, `shell/`): every part in its paint
+ *  (a part with no set in plain grey), seen as `partShot` sees one, `n` px square, as PNG bytes. Null until the light
+ *  has loaded (and in Node). */
+export async function modelShot(parts: { set: TexSet | null; positions: ArrayLike<number>; uvs: ArrayLike<number> }[], n = 256) {
+  if (!env.tex || !parts.length) return null;
+  const r = rendererOf(n), pm = pmremOf(r, env.tex), group = new THREE.Group(), box = new THREE.Box3();
+  for (const p of parts) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(p.positions), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(p.uvs), 2));
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    box.union(geo.boundingBox!);
+    group.add(new THREE.Mesh(geo, p.set ? materialOf(p.set, false) : new THREE.MeshStandardMaterial({ color: '#bbbbbb', roughness: 0.5, side: THREE.DoubleSide })));
+  }
+  const sphere = box.getBoundingSphere(new THREE.Sphere()), c = sphere.center, radius = sphere.radius || 1;
+  const cam = new THREE.PerspectiveCamera(30, 1, radius * 0.05, radius * 10), dist = (radius / Math.sin(Math.PI / 12)) * 1.02;
+  cam.position.copy(new THREE.Vector3(1, 0.7, 1.3).normalize().multiplyScalar(dist).add(c));
+  cam.lookAt(c);
+  r.render(sceneOf(pm, group, 0), cam);
+  group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); o.material.dispose(); } });
+  const blob = await new Promise<Blob | null>((done) => r.domElement.toBlob(done, 'image/png'));
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
 const shots = new WeakMap<TexSet, { key: string; uvs: ArrayLike<number>; cv: HTMLCanvasElement }>();
 

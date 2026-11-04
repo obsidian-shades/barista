@@ -597,8 +597,14 @@ function Navigation({ setBox, setLasso }: { setBox: (b: Box | null) => void; set
       return right.multiplyScalar(dx * per).add(up.multiplyScalar(-dy * per)).toArray() as [number, number, number];
     };
     view3d.worldDelta = fn;
+    const frame = () => {
+      const r = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const u = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      return [r.x, r.y, r.z, u.x, u.y, u.z] as [number, number, number, number, number, number];
+    };
+    view3d.frame = frame;
     // switching tools mounts the new view before the old 3D scene finishes unmounting: only take back our own hook
-    return () => { if (view3d.worldDelta === fn) view3d.worldDelta = null; };
+    return () => { if (view3d.worldDelta === fn) view3d.worldDelta = null; if (view3d.frame === frame) view3d.frame = null; };
   }, [camera, gl]);
 
   useEffect(() => {
@@ -1146,9 +1152,13 @@ function PartMesh({ index, result, part, frame, mode, unfold, studio, wireframe,
           // Van Gogh in Studio: the real PBR material, as the game will light it: the set's roughness and metallic (glTF's G
           // and B) or, without PBR, a plain dielectric; the baked AO as its occlusion map (it darkens the ambient light only)
           const ao = paintAO && ts?.aoTex ? ts.aoTex : null;
+          const emit = ts?.channels.includes('emissive') ? ts.emissive : null;
+          const alpha = ts?.channels.includes('opacity') ? ts.opacity : null;
+          // an Opacity channel cuts the surface out (alpha test, not blended transparency: no sorting, crisp holes)
+          const cut = alpha ? { alphaMap: alpha, alphaTest: 0.5, transparent: false } : {};
           if (ts && sc.lighting === 'studio') return pbr
-            ? <meshStandardMaterial key={`${key}-${!!ao}`} {...props} roughnessMap={ts.orm} metalnessMap={ts.orm} roughness={1} metalness={1} aoMap={ao} normalMap={normal ? ts.normal : null} normalScale={normal ? NORMAL_SCALE : undefined} />
-            : <meshStandardMaterial key={`${key}-${!!ao}`} {...props} roughness={0.3} metalness={0} aoMap={ao} />; // Substance's default
+            ? <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughnessMap={ts.orm} metalnessMap={ts.orm} roughness={1} metalness={1} aoMap={ao} normalMap={normal ? ts.normal : null} normalScale={normal ? NORMAL_SCALE : undefined} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} />
+            : <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughness={0.3} metalness={0} aoMap={ao} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} />; // Substance's default
           if (sc.lighting === 'matcap') return <meshMatcapMaterial key={key} {...props} matcap={matcapTexture(sc.matcap)} />;
           if (sc.lighting === 'flat') return <meshBasicMaterial key={key} {...props} />;
           // no plate: Blender's Solid Studio lighting itself (shading.ts), not three's lamps

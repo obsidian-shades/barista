@@ -13,6 +13,7 @@ import type { DecalAsset } from './decals.ts';
 import { PAINT_TILE, SOLID, compMaps, compSettled, fromTiles, saveSet, tileAt, tilesOf, type Channel, type CompMap, type SavedSet, type TexSet } from './paint.ts';
 import type { Part, State } from './store';
 import { migrateBones } from './rig.ts';
+import { env, modelShot } from './matview.ts';
 
 export const PROJECT_VERSION = 2;
 
@@ -209,8 +210,13 @@ export function docOf(s: State, setOf: (i: number) => TexSet | null, opts: DocOp
     }
     return { ...saved, comp: true };
   });
+  // the file's picture for Explorer (`shell/`): the visible parts in their paint, made when the save writes it
+  const shown = s.result?.parts.flatMap((o, i) => (s.parts[i]?.visible && s.uvs[i]?.length ? [{ set: setOf(i), positions: o.positions, uvs: s.uvs[i]! }] : [])) ?? [];
+  if (shown.length && env.tex) {
+    items.push(one('thumb', `${idOf(s.result!)}:${s.paintRev}:${s.uvRev}:${s.parts.length}`, 'thumb', async () => (await modelShot(shown)) ?? new Uint8Array()));
+  }
   // a map loaded from disk lives at a blob: URL, gone with the page: the file keeps the map itself
-  const scene = s.scene.hdriUrl?.startsWith('blob:') ? { ...s.scene, hdriUrl: null, hdriId: '', hdriName: '' } : s.scene;
+  const scene =s.scene.hdriUrl?.startsWith('blob:') ? { ...s.scene, hdriUrl: null, hdriId: '', hdriName: '' } : s.scene;
   const assets = savedAssets(s, sets, items, one, warnings);
   const doc: Doc = {
     version: PROJECT_VERSION, source: s.source, unit: s.unit, params: s.params, textureResolution: s.textureResolution, workspace: s.workspace,
@@ -362,7 +368,7 @@ export function docFrom(saved: unknown, packed: Map<string, Uint8Array>, lz4 = f
   const { paintHeadlight: _headlight, ...savedScene } = (doc.scene ?? {}) as typeof doc.scene & { paintHeadlight?: boolean };
   const state = {
     source: doc.source, unit: doc.unit, params: doc.params, textureResolution: doc.textureResolution, workspace: doc.workspace,
-    activePart: Math.min(doc.activePart, Math.max(0, parts.length - 1)), scene: { ...savedScene, hdriUrl: oldHdri(savedScene.hdriUrl), paintShadow: hadHeadlight ? true : savedScene.paintShadow ?? true, paintLift: savedScene.paintLift ?? 0.4 }, paint: { ...doc.paint, decalSel: doc.paint.decalSel ?? true, decalMode: doc.paint.decalMode ?? 'edit', pickMode: doc.paint.pickMode ?? 'material', grab: null }, paintChannel: doc.paintChannel,
+    activePart: Math.min(doc.activePart, Math.max(0, parts.length - 1)), scene: { ...savedScene, hdriUrl: oldHdri(savedScene.hdriUrl), paintShadow: hadHeadlight ? true : savedScene.paintShadow ?? true, paintLift: savedScene.paintLift ?? 0.4 }, paint: { ...doc.paint, spacing: doc.paint.spacing ?? 0.125, pressureSize: doc.paint.pressureSize ?? true, pressureFlow: doc.paint.pressureFlow ?? true, tipAngle: doc.paint.tipAngle ?? 0, roundness: doc.paint.roundness ?? 1, scatter: doc.paint.scatter ?? 0, sizeJitter: doc.paint.sizeJitter ?? 0, flowJitter: doc.paint.flowJitter ?? 0, radial: doc.paint.radial ?? 1, radialAxis: doc.paint.radialAxis ?? 1, decalSel: doc.paint.decalSel ?? true, decalMode: doc.paint.decalMode ?? 'edit', pickMode: doc.paint.pickMode ?? 'material', grab: null }, paintChannel: doc.paintChannel,
     paintAO: doc.paintAO, parts, result, uvs, pins, symPlane: doc.symPlane ?? null, symEdit: null,
     // a binding whose part was since edited (another triangle count) is dropped, not misapplied
     rig: { bones: migrateBones(doc.bones ?? []), bind: parts.map((p, i) => { const b = blobs.get(`rig/${i}`); return b && b.length / 4 === p.soup.length / 9 ? i32(b) : undefined; }) },

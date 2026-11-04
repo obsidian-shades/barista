@@ -8,8 +8,8 @@
     "server": "cargo run --release --manifest-path engine/Cargo.toml",
     "build": "tsc && vite build",
     "test": "cargo test --release --manifest-path engine/Cargo.toml",
-    "app": "tauri dev",
-    "app:build": "tauri build"
+    "app": "cargo build --release --manifest-path thumbs/Cargo.toml && tauri dev",
+    "app:build": "cargo build --release --manifest-path thumbs/Cargo.toml && tauri build"
   },
   "dependencies": {
     "@radix-ui/react-menubar": "^1.2.0",
