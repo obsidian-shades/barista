@@ -36,7 +36,7 @@ export type SelectMode = 'vert' | 'edge' | 'face' | 'island';
 /** Blender's edit-mode selection on one part: vertex, edge and face (triangle) ids of its output (`topoOf`), kept
  *  consistent with each other. `of`: the output positions it was made on. */
 export interface CompSel { part: number; of: number[]; verts: Set<number>; edges: Set<number>; faces: Set<number> }
-/** A menu row: an action, or (`kind`) a section heading or a line of information (`tone`: 0 green Ã¢â‚¬Â¦ 1 red; `title`: its tooltip).
+/** A menu row: an action, or (`kind`) a section heading or a line of information (`tone`: 0 green … 1 red; `title`: its tooltip).
  *  `on` marks the current choice, in a pie or a list. */
 export interface MenuItem { label: string; run: () => void; kbd?: string; off?: boolean; kind?: 'head' | 'info'; tone?: number; title?: string; on?: boolean }
 export type UvScope = 'part' | 'all';
@@ -80,9 +80,9 @@ export interface Scene {
    *  evenly with no cast shadow, so decals on the side turned away from the key stay readable. */
   paintShadow: boolean;
   /** Van Gogh's material view: how much of the base colour shines on its own, added under the key and the environment.
-   *  A black paint job's texture is still there in shadow Ã¢â‚¬â€ 0.4 reads it; 0 is the true PBR material. */
+   *  A black paint job's texture is still there in shadow — 0.4 reads it; 0 is the true PBR material. */
   paintLift: number;
-  /** Cavity, Blender's Workbench passes: valleys darker, ridges lighter (each 0Ã¢â‚¬Â¦2). World = screen-space AO over
+  /** Cavity, Blender's Workbench passes: valleys darker, ridges lighter (each 0…2). World = screen-space AO over
    *  `cavityDistance` (in halves of the model, Blender's 0.2 on its default cube), Screen = curvature (crisp lines on
    *  every edge, from the normals a pixel apart), Both. */
   cavity: boolean;
@@ -162,7 +162,7 @@ export interface SymPlane { c: [number, number, number]; n: [number, number, num
 export interface SymEdit { mode: 'translate' | 'rotate'; before: SymPlane | null }
 interface PartSnap { parts: Part[]; uvs: Float32Array[]; result: Output | null; csel: CompSel | null; activePart: number; uvScope: UvScope; past: Snap[]; future: Snap[] }
 
-/** File Ã¢â‚¬Âº Export: a texture set, or a model. */
+/** File › Export: a texture set, or a model. */
 export type ExportKind = 'textures' | 'model';
 /** Which parts an export writes. */
 export type ExportScope = 'visible' | 'selected' | 'all';
@@ -256,7 +256,7 @@ export interface State {
   rigTool: RigTool;
   rigMode: 'edit' | 'pose';
   pose: PoseBone[];
-  /** Da Vinci: the showcase (not saved) Ã¢â‚¬â€ turntable speed, the open / close tween to Geppetto's pose, the lights; and
+  /** Da Vinci: the showcase (not saved) — turntable speed, the open / close tween to Geppetto's pose, the lights; and
    *  whether it plays and what it is capturing (the render view does the capture and clears `showRec`). */
   show: Show;
   showPlay: boolean;
@@ -288,7 +288,7 @@ export interface State {
   /** The open `.barista` project's path (null: never saved), and whether everything in it is saved. */
   project: string | null;
   saved: boolean;
-  /** File Ã¢â‚¬Âº Open Recent: the newest files first (their contents or handles live in IndexedDB, `recent.ts`). */
+  /** File › Open Recent: the newest files first (their contents or handles live in IndexedDB, `recent.ts`). */
   recent: { name: string; time: number; path?: string }[];
   /** UV Magician's last strip tool (its options bar shows it). */
   uvTool: string | null;
@@ -318,7 +318,7 @@ export interface State {
   brushOpen: boolean;
   /** Where the brush chip was when the menu opened: the menu is anchored under it, like Photoshop's picker. */
   brushAnchor: { x: number; y: number } | null;
-  /** Help â€º About: the credits dialog (the CC0 brush stamps, among others). */
+  /** Help › About: the credits dialog (the CC0 brush stamps, among others). */
   aboutOpen: boolean;
   /** The user's saved brushes (localStorage `brushPresets`); the built-in ones live in brush.ts. */
   brushPresets: BrushPreset[];
@@ -335,7 +335,7 @@ export interface State {
   paintAO: boolean;
   /** Van Gogh's All sets: fills, solids, generators and layer edits go to every visible part's set, not just the active one. */
   linkSets: boolean;
-  /** A reference picture over the 3D view (View Ã¢â‚¬Âº Reference imageÃ¢â‚¬Â¦), to paint against. */
+  /** A reference picture over the 3D view (View › Reference image…), to paint against. */
   refImage: { url: string; opacity: number } | null;
   /** Bumped when a texture set's layers or paint change, so the panel and the UV view read them again. */
   paintRev: number;
@@ -360,7 +360,7 @@ export interface State {
   texturePreset: TexturePreset;
   /** The size the engine renders exported textures at (to 16K; the editor paints at `textureResolution`). */
   exportSize: number;
-  /** File Ã¢â‚¬Âº Export open: the dedicated dialog (its tab, scope, format and gutter are remembered). */
+  /** File › Export open: the dedicated dialog (its tab, scope, format and gutter are remembered). */
   exportOpen: boolean;
   exportKind: ExportKind;
   exportModel: ExportModel;
@@ -373,7 +373,7 @@ export interface State {
   exportShowcase: boolean;
   /** Texels of colour bled past each island for the mip chain; 0 = the engine's default, max(4, size / 64). */
   exportPadding: number;
-  /** Per destination, the map suffixes to write ("BaseColor", "Normal", "ORM"â€¦); absent = every map the preset has.
+  /** Per destination, the map suffixes to write ("BaseColor", "Normal", "ORM"…); absent = every map the preset has.
    *  A .glb or Blender-ready export names every map in its material, so it ignores this and writes them all. */
   exportMaps: Partial<Record<ExportTarget, string[]>>;
   /** A one-line result for the status bar (an export's folder); cleared when the next task starts. */
@@ -386,7 +386,7 @@ export interface State {
   drawLine: [number, number, number][] | null;
   /** A question the app waits on (`AskDialog`, modal): how to open a model, or what to do with unsaved changes. */
   ask: Ask | null;
-  /** File Ã¢â‚¬Âº Ask how to open models: off, a model opens with the last answer (`openOpts`) without asking. */
+  /** File › Ask how to open models: off, a model opens with the last answer (`openOpts`) without asking. */
   askOnOpen: boolean;
   openOpts: OpenOpts;
 }
@@ -406,7 +406,7 @@ export type RigTool = 'select' | 'bone';
 /** The bones, and per part which bone each soup triangle follows (-1: none). */
 export interface Rig { bones: Bone[]; bind: (Int32Array | undefined)[] }
 export type PaintTool = 'marquee' | 'lasso' | 'wand' | 'decal' | 'mirror' | 'brush' | 'erase' | 'bucket' | 'picker';
-/** What the Eyedropper takes: the material layers of the part it clicks (fills, solids, generators, bevels Ã¢â‚¬â€ not
+/** What the Eyedropper takes: the material layers of the part it clicks (fills, solids, generators, bevels — not
  *  decals or hand paint), or the base colour / roughness / metallic under the pointer. */
 export type PickMode = 'material' | 'color';
 /** A material stack held on the cursor: the source part's material layers as settings (the pixels are baked again on
@@ -498,7 +498,7 @@ export const updateScene = (scene: Partial<Scene>) => set((s) => ({ scene: { ...
 /** Van Gogh's Lift (a fill light opposite the key, `matview.fillOf`): a view setting, so it redraws both the model and the texture view's material. */
 export const setPaintLift = (paintLift: number) => set((s) => ({ scene: { ...s.scene, paintLift }, lightRev: s.lightRev + 1 }));
 const SCENE0 = get().scene;
-/** Shading Ã¢â‚¬Âº Reset: every viewport setting (lighting, lamps, map, background, options, overlays) back to the default,
+/** Shading › Reset: every viewport setting (lighting, lamps, map, background, options, overlays) back to the default,
  *  and Van Gogh's light turned back to the front-left. */
 export const resetScene = () => { resetLight(); set((s) => ({ scene: SCENE0, lightRev: s.lightRev + 1 })); };
 export const rememberColor = (background: string) => {
@@ -620,7 +620,7 @@ async function runCarries() {
   try {
     for (let c = carries[0]; c; c = carries[0]) {
       const name = get().parts[c.i]?.name ?? 'part';
-      set({ notice: `Carrying ${name}'s paint onto its new layoutÃ¢â‚¬Â¦` });
+      set({ notice: `Carrying ${name}'s paint onto its new layout…` });
       try {
         const r = await transferPaint(c.ts, c.from, c.to);
         carries.shift();
@@ -822,12 +822,12 @@ function land(partIndex: number, raw: PartOut, partUvs: Float32Array, seams: num
 }
 
 // ---- loading, unwrapping, exporting ----
-export const connect = () => task('Connecting to engineÃ¢â‚¬Â¦', async () => {
+export const connect = () => task('Connecting to engine…', async () => {
   startAutosave();
   void listRecent();
   set({ shapes: await api.shapes() });
 });
-export const unwrap = () => task('UnwrappingÃ¢â‚¬Â¦', async () => {
+export const unwrap = () => task('Unwrapping…', async () => {
   if (get().loading) return;
   const { activePart, parts } = get();
   // opened without unwrapping (or changed in Poly Doc): every part still waiting, not just the active one
@@ -850,14 +850,14 @@ export async function confirmDiscard() {
   if (a !== 'save') return a === 'discard';
   try { return !!(await writeProject('save')); } catch (e) { set({ error: (e as Error).message }); return false; }
 }
-/** How to open a model: asked (resolution, unwrap settings, workspace), or the last answer when File Ã¢â‚¬Âº Ask how to open models is off. */
+/** How to open a model: asked (resolution, unwrap settings, workspace), or the last answer when File › Ask how to open models is off. */
 async function openOptions(name: string) {
   if (!get().askOnOpen) return get().openOpts;
   const o = await new Promise<OpenOpts | null>((done) => set({ ask: { kind: 'open', name, done } }));
   if (o) { set({ openOpts: o }); keepStr('openOpts', JSON.stringify(o)); }
   return o;
 }
-export const loadShape = async (name: string) => (await confirmDiscard()) && task(`Unwrapping ${name}Ã¢â‚¬Â¦`, async () => {
+export const loadShape = async (name: string) => (await confirmDiscard()) && task(`Unwrapping ${name}…`, async () => {
   const me = ++latest;
   set({ loading: { phase: 'read', total: 0, complete: 0, active: null, done: [] }, source: name });
   const soup = new Float32Array(await api.shape(name));
@@ -872,12 +872,12 @@ export const loadShape = async (name: string) => (await confirmDiscard()) && tas
 });
 export async function openFile(file: File) {
   // a page is never told a dropped file's path, and the engine opens projects from disk
-  if (/\.barista$/i.test(file.name)) { set({ notice: `${file.name} is a project: open it with File Ã¢â‚¬Âº Open projectÃ¢â‚¬Â¦ (dropping one opens it in the desktop app).` }); return; }
+  if (/\.barista$/i.test(file.name)) { set({ notice: `${file.name} is a project: open it with File › Open project… (dropping one opens it in the desktop app).` }); return; }
   if (!(await confirmDiscard())) return;
   const o = await openOptions(file.name);
   if (o) await loadFile(file, o);
 }
-const loadFile = (file: File, o: OpenOpts) => task(`${o.unwrap ? 'Unwrapping' : 'Opening'} ${file.name}Ã¢â‚¬Â¦`, async () => {
+const loadFile = (file: File, o: OpenOpts) => task(`${o.unwrap ? 'Unwrapping' : 'Opening'} ${file.name}…`, async () => {
   const me = ++latest;
   // the new model's own settings; nothing unwraps on the switch, the old parts are about to go
   set((s) => ({ params: { ...s.params, one_atlas: o.one_atlas, join: o.join, sharp: o.sharp } }));
@@ -918,7 +918,7 @@ export const modelCentre = (): [number, number, number] => {
 };
 
 /** Show the mirror-plane gizmo: one across the model's middle (+X: the side-to-side of most characters and vehicles),
- *  or grab the plane already set. Move/rotate it, then Apply Ã¢â‚¬â€ nothing unwraps before that. */
+ *  or grab the plane already set. Move/rotate it, then Apply — nothing unwraps before that. */
 export const editSymPlane = () => {
   if (get().symEdit) return;
   const before = get().symPlane;
@@ -936,7 +936,7 @@ export const setSymMode = (mode: SymEdit['mode']) => {
 export const applySymPlane = () => {
   if (!get().symEdit || get().loading) return;
   set({ symEdit: null, saved: false });
-  void task('Unwrapping across the symmetry planeÃ¢â‚¬Â¦', () => solve());
+  void task('Unwrapping across the symmetry plane…', () => solve());
 };
 /** Esc / Cancel: undo the move, back to the plane as it was (or none). The UVs never moved. */
 export const cancelSymPlane = () => {
@@ -948,7 +948,7 @@ export const cancelSymPlane = () => {
 export const clearSymPlane = () => {
   if ((!get().symPlane && !get().symEdit) || get().loading) return;
   set({ symPlane: null, symEdit: null, saved: false });
-  void task('Unwrapping without a drawn planeÃ¢â‚¬Â¦', () => solve());
+  void task('Unwrapping without a drawn plane…', () => solve());
 };
 
 /** Ctrl+O: the system's open dialog (with a handle to reopen the file by, where the browser has one), else a file input. */
@@ -963,7 +963,7 @@ export async function pickFile() {
   input.onchange = () => input.files?.[0] && openRemembered(input.files[0]);
   input.click();
 }
-/** File Ã¢â‚¬Âº Replace modelÃ¢â‚¬Â¦: pick the new version of the model's file. */
+/** File › Replace model…: pick the new version of the model's file. */
 export function pickReplaceModel() {
   const input = document.createElement('input');
   input.type = 'file';
@@ -971,7 +971,7 @@ export function pickReplaceModel() {
   input.onchange = () => input.files?.[0] && void replaceModel(input.files[0]);
   input.click();
 }
-/** File Ã¢â‚¬Âº Replace modelÃ¢â‚¬Â¦: a new version of the model's file (edited in Blender, say) into this project, keeping its
+/** File › Replace model…: a new version of the model's file (edited in Blender, say) into this project, keeping its
  *  work. Parts match by name, else by shape (the old part whose surface the new one lies on, within 2% of the model:
  *  parts renamed here or in the other app still pair up); a matched part takes the new mesh and keeps its texture set, its
  *  name here, visibility and bone;
@@ -980,7 +980,7 @@ export function pickReplaceModel() {
  *  are unwrapped again (the mesh changed); a matched part's binding comes across per triangle (each new triangle follows
  *  the bone of the old triangle nearest it: a rigid part stays on its bone, a skinned one keeps its split), so the rig
  *  still moves the new mesh. */
-export const replaceModel = (file: File) => task(`Replacing the model with ${file.name}Ã¢â‚¬Â¦`, async () => {
+export const replaceModel = (file: File) => task(`Replacing the model with ${file.name}…`, async () => {
   const s = get();
   if (!s.parts.length) return void (await openFile(file));
   const { parts: imported } = await readParts(file);
@@ -1023,14 +1023,14 @@ export const replaceModel = (file: File) => task(`Replacing the model with ${fil
   if (get().workspace !== 'doc') await unwrapChanged();
   set({ notice: `Replaced the model: ${used.size} part${used.size === 1 ? '' : 's'} kept their paint${added.length ? `; new: ${added.join(', ')}` : ''}${gone.length ? `; no longer in the file: ${gone.map((p) => p.name).join(', ')}` : ''}.` });
 });
-/** Open a file and put it at the top of File Ã¢â‚¬Âº Open Recent. */
+/** Open a file and put it at the top of File › Open Recent. */
 async function openRemembered(file: File, handle?: FileSystemFileHandle) {
   await remember(file, handle);
   await listRecent();
   return openFile(file);
 }
-/** File Ã¢â‚¬Âº Open Recent Ã¢â‚¬Âº a file: read it again (from disk, or the kept copy) and open it. */
-export const openRecent = (name: string) => task(`Opening ${name}Ã¢â‚¬Â¦`, async () => {
+/** File › Open Recent › a file: read it again (from disk, or the kept copy) and open it. */
+export const openRecent = (name: string) => task(`Opening ${name}…`, async () => {
   const r = (await recentFiles()).find((x) => x.name === name);
   if (!r) return;
   if (r.path) { await openProject(r.path); return; }
@@ -1046,7 +1046,7 @@ export const openRecent = (name: string) => task(`Opening ${name}Ã¢â‚¬Â¦
 export function openDropped(paths: string[]) {
   const project = paths.find((p) => /\.barista$/i.test(p));
   if (project) void openProject(project);
-  else if (paths.length) set({ notice: 'Drop a .barista project to open it; models open with File Ã¢â‚¬Âº OpenÃ¢â‚¬Â¦.' });
+  else if (paths.length) set({ notice: 'Drop a .barista project to open it; models open with File › Open….' });
 }
 export const clearRecent = async () => { await clearRecentFiles(); set({ recent: [] }); };
 
@@ -1084,13 +1084,13 @@ function saveJob(how: SaveJob['how']): SaveJob | null {
 }
 const mb = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** File Ã¢â‚¬Âº Save (Ctrl+S) / Save As (Ctrl+Shift+S): the engine asks where the first time, then writes there. The editor
+/** File › Save (Ctrl+S) / Save As (Ctrl+Shift+S): the engine asks where the first time, then writes there. The editor
  *  is never blocked: the snapshot is taken here, and the bytes are made while the artist keeps working. */
 export const saveProject = (as = false) => {
   const job = saveJob(as ? 'as' : 'save');
   if (job) void serialize(() => runSave(job)).catch(saveError);
 };
-/** Autosave: into the project's own file once it has one, else into the engine's autosave folder (File Ã¢â‚¬Âº Recover). */
+/** Autosave: into the project's own file once it has one, else into the engine's autosave folder (File › Recover). */
 async function writeProject(how: 'save' | 'as' | 'auto'): Promise<string | null> {
   const job = saveJob(how);
   return job ? serialize(() => runSave(job)) : null;
@@ -1113,11 +1113,11 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
   // the file's own revision and blob names are only known for the project (or autosave file) this editor just had,
   // and only an engine that understands them may be sent a keep list
   const reuse = !full && job.how !== 'as' && (await saveFormat()) >= 2 && (path ? cacheFits(cache, path) : auto && cacheFits(cache, null));
-  set({ saving: 'SavingÃ¢â‚¬Â¦' });
+  set({ saving: 'Saving…' });
   try {
     const prepared = await prepareSave(job.snap, cache, {
       reuse, path: path ?? (auto ? cache.path : null), auto,
-      onProgress: ({ bytes }) => set({ saving: bytes ? `SavingÃ¢â‚¬Â¦ ${mb(bytes)}` : 'SavingÃ¢â‚¬Â¦' }),
+      onProgress: ({ bytes }) => set({ saving: bytes ? `Saving… ${mb(bytes)}` : 'Saving…' }),
     });
     const head = {
       path, save_as: job.how === 'as', autosave: auto, name: job.name, doc: job.snap.doc,
@@ -1159,8 +1159,8 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
 }
 const mergeById = <T extends { id: string }>(add: T[], have: T[]) => [...add, ...have.filter((x) => !add.some((a) => a.id === x.id))];
 let restoring = false;
-/** File Ã¢â‚¬Âº Open ProjectÃ¢â‚¬Â¦: a `.barista` back as it was saved (`recover`: the dialog opens in the autosave folder). */
-export const openProject = async (path?: string, recover = false) => (await confirmDiscard()) && task('Opening projectÃ¢â‚¬Â¦', async () => {
+/** File › Open Project…: a `.barista` back as it was saved (`recover`: the dialog opens in the autosave folder). */
+export const openProject = async (path?: string, recover = false) => (await confirmDiscard()) && task('Opening project…', async () => {
   const { json, blobs } = decodePack(await projectApi.open({ path, recover }));
   const head = JSON.parse(json) as { cancelled?: boolean; path: string; rev?: number; lz4?: boolean; doc: unknown };
   if (head.cancelled) return;
@@ -1200,7 +1200,7 @@ export const openProject = async (path?: string, recover = false) => (await conf
       const order = [...restoredSets].sort((a, b) => (a.i === state.activePart ? -1 : b.i === state.activePart ? 1 : a.i - b.i));
       void (async () => {
         for (const [k, { ts }] of order.entries()) {
-          set({ notice: order.length > 1 ? `Preparing paintÃ¢â‚¬Â¦ ${k + 1}/${order.length}` : 'Preparing paintÃ¢â‚¬Â¦' });
+          set({ notice: order.length > 1 ? `Preparing paint… ${k + 1}/${order.length}` : 'Preparing paint…' });
           await requestComposite(ts);
           set((s) => ({ paintLive: s.paintLive + 1 }));
         }
@@ -1276,19 +1276,19 @@ const exportBones = () => {
 };
 export const setTriangulate = (triangulate: boolean) => set({ triangulate });
 export const setExportShowcase = (exportShowcase: boolean) => { set({ exportShowcase }); keep('exportShowcase', exportShowcase ? 1 : 0); };
-/** File Ã¢â‚¬Âº Export Ã¢â€“Â¸ Model: the parts in scope as one binary FBX in the browser's downloads. */
-export const exportFbx = () => task('Exporting FBXÃ¢â‚¬Â¦', async () => {
+/** File › Export ▸ Model: the parts in scope as one binary FBX in the browser's downloads. */
+export const exportFbx = () => task('Exporting FBX…', async () => {
   await unwrapChanged();
   const ps = exportParts();
   if (ps) download(toFbx(ps.map((x) => x.part), get().params.sharp, get().unit, exportBones()), `${baseName()}-unwrapped.fbx`);
 });
-/** File â€º Export â–¸ Model: the parts in scope as one .glb (no textures: the Textures tab's glTF writes them inside). */
-export const exportGlb = () => task('Exporting glTFâ€¦', async () => {
+/** File › Export ▸ Model: the parts in scope as one .glb (no textures: the Textures tab's glTF writes them inside). */
+export const exportGlb = () => task('Exporting glTF…', async () => {
   await unwrapChanged();
   const ps = exportParts();
   if (ps) download(toGlb(ps.map((x) => x.part), get().params.sharp, get().unit, exportBones()), `${baseName()}-unwrapped.glb`);
 });
-export const exportObjParts = () => task('Exporting OBJ partsÃ¢â‚¬Â¦', async () => {
+export const exportObjParts = () => task('Exporting OBJ parts…', async () => {
   await unwrapChanged();
   const ps = exportParts();
   if (ps) download(zipFiles(toObjs(ps.map((x) => x.part), get().params.sharp, get().unit)).buffer as ArrayBuffer, `${baseName()}-unwrapped-obj.zip`);
@@ -1311,7 +1311,7 @@ export const setExportTarget = (target: ExportTarget) => {
   keep('exportFbx', target === 'blender' ? 1 : 0);
   keep('exportGlb', target === 'gltf' ? 1 : 0);
 };
-/** File Ã¢â‚¬Âº ExportÃ¢â‚¬Â¦: open the dialog, optionally on a tab, format or destination. */
+/** File › Export…: open the dialog, optionally on a tab, format or destination. */
 export const openExport = (o: { kind?: ExportKind; model?: ExportModel; target?: ExportTarget } = {}) => {
   if (o.kind) setExportKind(o.kind);
   if (o.model) setExportModel(o.model);
@@ -1327,12 +1327,12 @@ export const runExport = () => {
   if (s.exportKind === 'model') { void (s.exportModel === 'fbx' ? exportFbx() : s.exportModel === 'glb' ? exportGlb() : exportObjParts()); return; }
   void exportTextures();
 };
-/** File Ã¢â‚¬Âº Export Ã¢â€“Â¸ Textures: the engine renders every part in scope at `exportSize` (texture/mod.rs) from the project
+/** File › Export ▸ Textures: the engine renders every part in scope at `exportSize` (texture/mod.rs) from the project
  *  as saved, and writes the PNGs into a folder it asks for; `exportFbx`: the generic set plus the FBX with each part's
  *  material linked to its maps, so Blender's own FBX import comes in textured. The project is saved first (into its
  *  file, or the autosave folder before the first save), because that is what the engine reads. `to` 'gltf': the
  *  Model tab's glTF of painted parts (the generic set and the .glb with them inside, whatever card Textures is on). */
-export const exportTextures = (to?: 'gltf') => task('Exporting texturesÃ¢â‚¬Â¦', async () => {
+export const exportTextures = (to?: 'gltf') => task('Exporting textures…', async () => {
   await unwrapChanged();
   const project = (get().saved && get().project) || await writeProject(get().project ? 'save' : 'auto');
   if (!project) return;
@@ -1396,7 +1396,7 @@ export const exportTextures = (to?: 'gltf') => task('Exporting texturesÃ¢â‚
   const poll = window.setInterval(() => { void textureApi.status().then((t) => { if (t && get().busy) set({ busy: t }); }).catch(() => undefined); }, 700);
   try {
     const done = await textureApi.export(encodePack(JSON.stringify(req), blobs));
-    if (done) set({ notice: `Exported ${done.files.length} files at ${s.exportSize}px to ${done.dir}${done.warning ? ` Ã‚Â· ${done.warning}` : ''}` });
+    if (done) set({ notice: `Exported ${done.files.length} files at ${s.exportSize}px to ${done.dir}${done.warning ? ` · ${done.warning}` : ''}` });
   } finally { window.clearInterval(poll); }
 });
 
@@ -1517,14 +1517,14 @@ function sew(stitch: boolean) {
   const i = cur.part, how = stitch ? 'remove' : 'add';
   keepParts();
   set({ parts: get().parts.map((p, j) => (j !== i ? p : { ...p, seams: editSeams(p.seams, edges, how), marked: editSeams(p.marked, edges, how) })) });
-  void task(stitch ? 'StitchingÃ¢â‚¬Â¦' : 'CuttingÃ¢â‚¬Â¦', () => reseamPart(i, stitch ? edges : []));
+  void task(stitch ? 'Stitching…' : 'Cutting…', () => reseamPart(i, stitch ? edges : []));
 }
 export const cutSelection = () => sew(false);
 export const stitchSelection = () => sew(true);
 
 /** Start over by hand: every seam on the active part cleared, auto and marked, its UVs laid flat from none (closed
  *  shells projected). From here islands are only what C cuts and V stitches; Auto Unwrap goes back to automatic. */
-export const clearAllSeams = () => task('Clearing seamsÃ¢â‚¬Â¦', async () => {
+export const clearAllSeams = () => task('Clearing seams…', async () => {
   const s = get(), i = s.activePart, part = s.parts[i], out = s.result?.parts[i], uvs = s.uvs[i];
   if (!part || !out || !uvs || s.loading) return;
   keepParts();
@@ -1543,7 +1543,7 @@ export function clearSeams() {
   if (!current?.marked.length || get().loading) return;
   keepParts();
   set({ parts: get().parts.map((p, j) => (j === active ? { ...p, seams: editSeams(p.seams, p.marked, 'remove'), marked: [] } : p)) });
-  void task(`Re-solving seams on ${current.name}Ã¢â‚¬Â¦`, () => reseamPart(active));
+  void task(`Re-solving seams on ${current.name}…`, () => reseamPart(active));
 }
 
 // ---- selection: Blender's edit-mode selection, one set shared by the 3D and UV views ----
@@ -1641,7 +1641,7 @@ function facesAround(t: Topo, verts: Set<number>) {
   return out;
 }
 
-/** set: replace Ã‚Â· add Ã‚Â· sub: take away Ã‚Â· toggle: Shift+click (off if all already on). */
+/** set: replace · add · sub: take away · toggle: Shift+click (off if all already on). */
 export type SelOp = 'set' | 'add' | 'sub' | 'toggle';
 /** Change one part's selection by elements of the mode's kind: vertex, edge or face ids of its output (island
  *  mode: any face of each island). */
@@ -1679,7 +1679,7 @@ export function showWorkspace(workspace: Workspace, unwrap = true) {
   if (unwrap && workspace !== 'doc' && workspace !== 'rig') void unwrapStale(); // Van Gogh paints through the UVs
 }
 /** UV Magician picks up what Poly Doc changed: every part if none has UVs yet, else each changed part on its own. */
-const unwrapStale = () => task('Unwrapping what Poly Doc changedÃ¢â‚¬Â¦', unwrapChanged);
+const unwrapStale = () => task('Unwrapping what Poly Doc changed…', unwrapChanged);
 /** The parts Poly Doc left mesh-only, unwrapped (export needs their UVs too). */
 async function unwrapChanged() {
   const { parts } = get(), stale = parts.flatMap((p, i) => (p.stale ? [i] : []));
@@ -1687,7 +1687,7 @@ async function unwrapChanged() {
   if (stale.length === parts.length) return solve();
   for (const i of stale) await unwrapPart(i);
 }
-/** Poly Doc: select every face of the active part whose polygon has `min`..`max` sides (tris 3..3, quads 4..4, n-gons 5..Ã¢Ë†Å¾). */
+/** Poly Doc: select every face of the active part whose polygon has `min`..`max` sides (tris 3..3, quads 4..4, n-gons 5..∞). */
 export function selectPolygons(min: number, max: number) {
   const { result, activePart, parts } = get(), out = result?.parts[activePart];
   if (!out) return;
@@ -1711,9 +1711,9 @@ function regroup(what: string, edit: (soup: Float32Array, cur: Polys, c: CompSel
     return set({ fixNote: `${what}: nothing changed. ${why([k[0] && `${k[0]} triangles`, k[1] && `${k[1]} quads`, k[2] && `${k[2]} n-gons`].filter(Boolean).join(', ') || 'no faces')}` });
   }
   keepParts();
-  set({ parts: s.parts.map((p, i) => (i === c.part ? { ...p, poly: next.poly, sides: next.sides } : p)), fixNote: `${what}: ${polys(count(cur))} Ã¢â€ â€™ ${count(next)}.` });
+  set({ parts: s.parts.map((p, i) => (i === c.part ? { ...p, poly: next.poly, sides: next.sides } : p)), fixNote: `${what}: ${polys(count(cur))} → ${count(next)}.` });
 }
-/** X Ã¢â‚¬Âº Dissolve: faces selected Ã¢â€ â€™ the polygons merge into one per connected patch (Dissolve Faces); edges selected Ã¢â€ â€™ the
+/** X › Dissolve: faces selected → the polygons merge into one per connected patch (Dissolve Faces); edges selected → the
  *  polygons on either side of each edge merge (Dissolve Edges). */
 export const dissolveSel = () => regroup('Dissolve', (soup, cur, c, t, src) => {
   if (get().selectMode === 'face' || get().selectMode === 'island') return dissolveFaces(soup, cur, [...c.faces].map((f) => src[f]));
@@ -1754,7 +1754,7 @@ function selectSoup(part: number, what: { verts?: number[]; edges?: [number, num
  *  mesh (no unwrap: UV Magician does that when you go back), and what the tool made selected so the next press keeps
  *  working on it. Hand-marked seams on edges that no
  *  longer exist are dropped. */
-const reshape = (what: string, need: string, done: string, why: string, edit: (g: Geo, s: SoupSel) => Done | null, guard = false) => task(`${what}Ã¢â‚¬Â¦`, async () => {
+const reshape = (what: string, need: string, done: string, why: string, edit: (g: Geo, s: SoupSel) => Done | null, guard = false) => task(`${what}…`, async () => {
   const at = soupSel();
   if (!at || !(at.sel.faces.length || at.sel.verts.length || at.sel.edges.length)) return set({ fixNote: `${what}: select ${need} first.` });
   applyReshape(at.part, at.g, edit(at.g, at.sel), what, done, why, guard);
@@ -1806,7 +1806,7 @@ function applyReshape(partIx: number, g: Geo, r: Done | null, what: string, done
 export const partGeo = (p: Part): Geo => ({ soup: p.soup, ...(p.poly && p.sides ? { poly: p.poly, sides: p.sides } : ownPolygons(p.soup.length / 9)), ...(p.normals?.length === p.soup.length && { normals: p.normals }) });
 /** Turn faces over with `fn` (Recalculate Outside, Flip) on the selection, or the active part with nothing selected;
  *  the file's normals come back from `fn` turned to match (`Done.normals`). */
-const windSel = (what: string, fn: (g: Geo, s: SoupSel) => Done | null, why: string) => task(`${what}Ã¢â‚¬Â¦`, async () => {
+const windSel = (what: string, fn: (g: Geo, s: SoupSel) => Done | null, why: string) => task(`${what}…`, async () => {
   const at = soupSel(), i = at?.part ?? get().activePart, p = get().parts[i];
   if (!p) return;
   const g = at?.g ?? partGeo(p);
@@ -1817,7 +1817,7 @@ export const recalcOutsideSel = () => windSel('Recalculate Outside', recalcOutsi
 /** Alt+N: the selected faces turned over. */
 export const flipFacesSel = () => windSel('Flip', flipFaces, 'Select the faces to turn over first.');
 /** Clean Vertices: the selection's vertices that shape nothing dissolved (nothing selected: the active part's). */
-export const cleanVertsSel = () => task('Clean VerticesÃ¢â‚¬Â¦', async () => {
+export const cleanVertsSel = () => task('Clean Vertices…', async () => {
   const at = soupSel(), i = at?.part ?? get().activePart, p = get().parts[i];
   if (!p) return;
   const g = at?.g ?? partGeo(p), sel = at?.sel ?? { faces: [], verts: [], edges: [] };
@@ -1850,7 +1850,7 @@ export function knifeBack() {
   if (k) set({ docKnife: { ...k, pts: k.pts.slice(0, -1) } });
 }
 export const cancelKnife = () => set({ docKnife: null, docTool: null, fixNote: 'Knife cancelled.' });
-export const confirmKnife = () => task('KnifeÃ¢â‚¬Â¦', async () => {
+export const confirmKnife = () => task('Knife…', async () => {
   const k = get().docKnife, p = k && get().parts[k.part];
   set({ docKnife: null });
   if (!k || !p || k.pts.length < 2) return set({ fixNote: 'Knife: click at least two points on one part.' });
@@ -1874,7 +1874,7 @@ export const shapeLoopSel = (how: 'space' | 'straight' | 'circle') => reshape(ho
 export const gridFillSel = () => reshape('Grid Fill', "an n-gon (face mode) or a hole's border (edge mode)", 'filled with a quad grid.',
   'It needs an even number of corners, 6 or more: a polygon in face mode, or a closed loop of open edges in edge mode.', gridFill);
 export const limitedDissolveSel = () => regroup('Limited Dissolve', (soup, cur, c, _t, src) => limitedDissolve(soup, cur, [...c.faces].map((f) => src[f]), get().docOpts.angle),
-  (k) => `The selection (${k}) has no flat neighbours to merge (they meet at more than ${get().docOpts.angle}Ã‚Â°).`);
+  (k) => `The selection (${k}) has no flat neighbours to merge (they meet at more than ${get().docOpts.angle}°).`);
 /** Mesh Check / pole buttons: select what the check found on the active part. */
 export function selectFound(kind: 'nonManifold' | 'nonManifoldVert' | 'open' | 'flipped' | 'insideOut' | 'zero' | 'duplicate' | 'low' | 'high') {
   const { activePart: i, parts, result } = get(), p = parts[i], out = result?.parts[i];
@@ -1985,7 +1985,7 @@ export const DISPLAY: Record<Workspace, DisplayChoice[]> = {
     { id: 'wire', label: 'Wire', title: 'Each polygon flat, with the wireframe: for working on the topology' },
     { id: 'smooth', label: 'Smooth', title: 'Smooth shaded, no wireframe: how the model will look' },
     { id: 'health', label: 'Health', title: 'Every face green (solid) through yellow to red (fix)' },
-    { id: 'faces', label: 'Faces', title: 'Face orientation, as Blender: blue where you see a faceÃ¢â‚¬â„¢s front (outside), red its back (inside). Shift+N fixes red faces' },
+    { id: 'faces', label: 'Faces', title: 'Face orientation, as Blender: blue where you see a face’s front (outside), red its back (inside). Shift+N fixes red faces' },
   ],
   uv: [
     { id: 'checker', label: 'Checker', title: 'The checker texture: texel density and distortion' },
@@ -2128,7 +2128,7 @@ export function selectLinkedUnder(sub = false) {
   selectFaces(hit.part, linked(result.parts[hit.part], [hit.tri]), sub ? 'sub' : 'add', get().workspace === 'doc');
 }
 /** Alt+click: the edge loop through an edge (the engine walks the straightest way on at each vertex). */
-export const selectLoop = (part: number, edge: number, add: boolean) => task('Selecting loopÃ¢â‚¬Â¦', async () => {
+export const selectLoop = (part: number, edge: number, add: boolean) => task('Selecting loop…', async () => {
   const p = get().parts[part], out = get().result?.parts[part];
   if (!p || !out) return;
   const edges = await loopEdges(p.soup, out.positions, [edge]);
@@ -2136,8 +2136,8 @@ export const selectLoop = (part: number, edge: number, add: boolean) => task('Se
   const sel = flushed(part, out.positions, 'edges', edges), kind = kindOf(get().selectMode);
   if (sel[kind].size) selectElems(part, sel[kind], add ? 'add' : 'set');
 });
-/** Select Ã¢â‚¬Âº Edge Loops: the loop through every selected edge. */
-export const selectEdgeLoop = () => task('Selecting loopsÃ¢â‚¬Â¦', async () => {
+/** Select › Edge Loops: the loop through every selected edge. */
+export const selectEdgeLoop = () => task('Selecting loops…', async () => {
   const cur = liveSel(), p = cur && get().parts[cur.part];
   if (!cur || !p || !cur.edges.size) return;
   const edges = await loopEdges(p.soup, cur.of, [...cur.edges]);
@@ -2167,7 +2167,7 @@ export const openMenu = (title: string, items: MenuItem[], pie = false) => {
   const y = pie ? Math.max(120, Math.min(innerHeight - 120, pointer.y)) : pointer.y;
   // every right-click menu, in every workspace, can rename the part it is about (the active one: each menu picks it first)
   const part = get().parts[get().activePart];
-  if (!pie && part) items = [...items, { label: 'Part', run: () => {}, kind: 'head' }, { label: `Rename ${part.name}Ã¢â‚¬Â¦`, kbd: 'F2', run: () => void askRenamePart(get().activePart) }];
+  if (!pie && part) items = [...items, { label: 'Part', run: () => {}, kind: 'head' }, { label: `Rename ${part.name}…`, kbd: 'F2', run: () => void askRenamePart(get().activePart) }];
   set({ menu: { x, y, title, items, pie } });
 };
 /** Rename a part: its bone (when named after it, as auto-rig names them) follows. Names stay unique, as FBX objects. */
@@ -2218,7 +2218,7 @@ export const viewPie = () => openMenu('Display', displayChoices().map((c) => ({ 
 /** Ctrl+E: the edge menu. */
 export const edgeMenu = () => openMenu('Edge', sewItems().slice(0, 2).concat(sewItems()[6]));
 
-// The islands the selection touches: what the island tools (align, stack, relaxÃ¢â‚¬Â¦) and the island count work on.
+// The islands the selection touches: what the island tools (align, stack, relax…) and the island count work on.
 useApp.subscribe((s, prev) => {
   if (s.csel === prev.csel && s.result === prev.result && s.selectMode === prev.selectMode) return;
   const c = liveSel(s), out = c && s.result!.parts[c.part], ids = new Set<number>();
@@ -2263,7 +2263,7 @@ export interface Xform {
   /** Moving pins with Live Unwrap on: just the pins move, their islands follow. */
   live: boolean;
 }
-/** Ctrl snaps: a 1/32 UV step, 5Ã‚Â°, a 0.1 scale step. */
+/** Ctrl snaps: a 1/32 UV step, 5°, a 0.1 scale step. */
 const SNAP = { move: 1 / 32, rotate: 5, scale: 0.1 };
 
 /** The pointer in the part's own UV units (the view shows parts side by side as tiles). */
@@ -2351,7 +2351,7 @@ function applyXform(x: Xform): Xform {
     if (typed === null) { deg = ((deg + 540) % 360) - 180; if (x.snap) deg = Math.round(deg / SNAP.rotate) * SNAP.rotate; }
     const r = (deg * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
     map = (u, v) => [pu + c * (u - pu) - sn * (v - pv), pv + sn * (u - pu) + c * (v - pv)];
-    info = `Rotate  ${deg.toFixed(2)}Ã‚Â°`;
+    info = `Rotate  ${deg.toFixed(2)}°`;
   } else {
     const d0 = Math.hypot(su - pu, sv - pv);
     let f = typed ?? (d0 > 1e-9 ? Math.hypot(mu - pu, mv - pv) / d0 : 1);
@@ -2362,7 +2362,7 @@ function applyXform(x: Xform): Xform {
   }
   x.corners.forEach((k, i) => { const [u, v] = map(x.orig[i * 2], x.orig[i * 2 + 1]); a[k * 2] = u; a[k * 2 + 1] = v; });
   touched();
-  return { ...x, info: `${info}${x.typed ? `  [${x.typed}]` : ''}${x.snap ? '  snap' : ''}${x.live ? '  Ã‚Â· live unwrap' : ''}` };
+  return { ...x, info: `${info}${x.typed ? `  [${x.typed}]` : ''}${x.snap ? '  snap' : ''}${x.live ? '  · live unwrap' : ''}` };
 }
 /** The mouse (the UV view's coordinates) or Ctrl moved mid-transform. */
 export function xformMouse(u: number, v: number, snap: boolean) {
@@ -2399,7 +2399,7 @@ export function cancelXform() {
 
 /** U: the selected faces unwrapped again (their islands made by the seams alone, as Blender's U), pins held, laid
  *  back where they were; one undo step. */
-export const unwrapSelected = () => task('Unwrapping selectionÃ¢â‚¬Â¦', async () => {
+export const unwrapSelected = () => task('Unwrapping selection…', async () => {
   const s = get(), c = liveSel(s), part = c && s.parts[c.part], out = c && s.result?.parts[c.part], uvs = c && s.uvs[c.part];
   if (!c || !part || !out || !uvs || !c.faces.size || s.loading || s.xform) return;
   keepParts();
@@ -2445,7 +2445,7 @@ export const rotateSel = (deg: number) => { const r = (deg * Math.PI) / 180, c =
 export const flipSel = (horizontal = true) => transform(horizontal ? [-1, 0, 0, 1] : [1, 0, 0, -1]);
 export const scaleSel = (f: number) => transform([f, 0, 0, f]);
 
-export const repack = () => task('PackingÃ¢â‚¬Â¦', async () => {
+export const repack = () => task('Packing…', async () => {
   if (get().loading || !get().result) return;
   const apply = await packed(get().activePart);
   beginEdit();
@@ -2623,7 +2623,7 @@ export function rectifySel(gridify = false) {
 /** Straighten (Align Axis): turn each island so its outline's main straight-edge direction runs along u or v. */
 export const straightenSel = () => editIslands((sel) => { for (const s of sel) straighten(s.a, s.corners); });
 function straighten(a: Float32Array, corners: number[]) {
-  const bins = new Float64Array(180); // half-degree bins over 0..90Ã‚Â°
+  const bins = new Float64Array(180); // half-degree bins over 0..90°
   for (const [p, q] of borderEdges(a, corners)) {
     const du = a[q * 2] - a[p * 2], dv = a[q * 2 + 1] - a[p * 2 + 1];
     const deg = ((Math.atan2(dv, du) * 180) / Math.PI % 90 + 90) % 90;
@@ -2654,7 +2654,7 @@ function worldGradient(positions: number[], a: Float32Array, cs: number[], axis:
     const det = u1 * v2 - u2 * v1;
     if (Math.abs(det) < 1e-14) continue;
     const y1 = positions[p1 * 3 + axis] - positions[p0 * 3 + axis], y2 = positions[p2 * 3 + axis] - positions[p0 * 3 + axis];
-    // the plane y = guÃ‚Â·u + gvÃ‚Â·v through the triangle, weighted by its UV area
+    // the plane y = gu·u + gv·v through the triangle, weighted by its UV area
     gu += ((y1 * v2 - y2 * v1) / det) * Math.abs(det);
     gv += ((u1 * y2 - u2 * y1) / det) * Math.abs(det);
   }
@@ -2719,7 +2719,7 @@ async function solveSel(label: string, run: (r: Output, sel: Sel[]) => Promise<(
 const put = (s: Sel, uv: number[]) => s.corners.forEach((c, j) => { s.a[c * 2] = uv[j * 2]; s.a[c * 2 + 1] = uv[j * 2 + 1]; });
 
 /** Relax: each selected island re-flattened (ARAP) from its current layout, staying where it is. */
-export const relaxSel = () => solveSel('RelaxingÃ¢â‚¬Â¦', async (r, sel) => {
+export const relaxSel = () => solveSel('Relaxing…', async (r, sel) => {
   const out = await api.relax(sel.map((s) => islandIn(r, s)));
   return () => sel.forEach((s, i) => put(s, out[i]));
 });
@@ -2750,7 +2750,7 @@ export function stackSel() {
     const a = at(id), cs = isl[id].corners, s = shapeOf(a, cs);
     let best: number[] = [], bd = Infinity;
     for (let q = 0; q < 4; q++) for (const m of [1, -1]) {
-      // R(t.th + qÃ‚Â·90Ã‚Â°) Ã‚Â· diag(1, m) Ã‚Â· R(Ã¢Ë†â€™s.th)
+      // R(t.th + q·90°) · diag(1, m) · R(−s.th)
       const p = t.th + (q * Math.PI) / 2, c1 = Math.cos(p), s1 = Math.sin(p), c2 = Math.cos(s.th), s2 = Math.sin(s.th);
       const M = [c1 * c2 + s1 * m * s2, c1 * s2 - s1 * m * c2, s1 * c2 - c1 * m * s2, s1 * s2 + c1 * m * c2];
       let d = 0;
@@ -2980,7 +2980,7 @@ function islandFacts() {
     return { part, c, tris: corners.length / 3, area: areas(p, get().uvs[part], corners).a3 };
   });
 }
-/** Islands of the shown parts on one side of each part's middle (Ã¢Ë†â€™X or +X). */
+/** Islands of the shown parts on one side of each part's middle (−X or +X). */
 export function selectSide(sign: -1 | 1) {
   const { parts, activePart } = get();
   select(islandFacts().flatMap((f, id) => (f.part === activePart && parts[f.part]?.visible && f.c[0] * sign > 0 ? [id] : [])));
@@ -3187,7 +3187,7 @@ const paintLabels: string[] = [], paintRedoLabels: string[] = [];
 const historyLabel = (s?: TexSet) => {
   const tool = get().paint.tool, l = s?.layers[s.active];
   const name = tool.charAt(0).toUpperCase() + tool.slice(1);
-  return l ? `${name} Â· ${l.name}` : name;
+  return l ? `${name} · ${l.name}` : name;
 };
 const step = (...ts: TexSet[]) => {
   for (const t of ts) keepPaint(t);
@@ -3223,8 +3223,8 @@ const triNormal = (p: ArrayLike<number>, t: number) => {
   const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx, l = Math.hypot(x, y, z) || 1;
   return [x / l, y / l, z / l];
 };
-/** Surface pick: the triangles reached from `tri` without crossing an edge bent more than `angle`Ã‚Â° and without turning
- *  more than twice that from the clicked face (a panel, a flank; 90Ã‚Â° takes a whole bore): the region a hard-surface
+/** Surface pick: the triangles reached from `tri` without crossing an edge bent more than `angle`° and without turning
+ *  more than twice that from the clicked face (a panel, a flank; 90° takes a whole bore): the region a hard-surface
  *  artist means by "this face" when it isn't one polygon or one UV island. The second limit stops a chain of small
  *  bevel steps from walking round the whole part. */
 export function surfaceTris(pos: ArrayLike<number>, tri: number, angle: number) {
@@ -3322,7 +3322,7 @@ export function invertPaintSelection() {
   for (const t of ts) invertMask(t);
   repaint();
 }
-/** Select Ã¢â‚¬Âº Grow / Shrink: every part's selection widened or narrowed by `by` texels (Photoshop's Expand / Contract). */
+/** Select › Grow / Shrink: every part's selection widened or narrowed by `by` texels (Photoshop's Expand / Contract). */
 export function growPaintSelection(by: number) {
   const ids = visibleParts().filter((i) => texSet(i).sel);
   if (!ids.length) return;
@@ -3357,7 +3357,7 @@ export const setStackView = (stackView: State['stackView']) => set({ stackView }
 /** The layers that make up a part's materials: fills (a material or a solid), generators and bevels. A decal is a
  *  placed mark, and hand paint lives in its own part's UVs, so neither would mean the same thing on another part. */
 const isMaterialLayer = (l: PaintLayer) => !l.decal && !!(l.fill || l.gen || l.bevel);
-/** Eyedropper Ã¢â‚¬Âº Materials: lift part `from`'s material layers onto the cursor (settings only: their pixels are baked
+/** Eyedropper › Materials: lift part `from`'s material layers onto the cursor (settings only: their pixels are baked
  *  again on each target). A click on a part, an island or a face then applies them; Esc drops them. */
 /** The settings-only copy of material layers the eyedropper carries (and the smart-material library saves). */
 function grabbedLayersOf(layers: PaintLayer[]): GrabbedLayer[] {
@@ -3392,7 +3392,7 @@ export function grabMaterials(from: number) {
       if (a && held && held.from === from && held.layers.some((l) => l.fill?.asset === top.asset)) setPaint({ grab: { ...held, thumb: thumbUrl(a) || null, name: a.name } });
     }).catch(() => { /* the chip keeps its checker; applying loads the maps itself */ });
   }
-  set({ notice: `Picked up ${grab.count} material layer${grab.count === 1 ? '' : 's'} from ${grab.fromName} Ã¢â‚¬â€ click a part, island or face to apply, Esc drops.` });
+  set({ notice: `Picked up ${grab.count} material layer${grab.count === 1 ? '' : 's'} from ${grab.fromName} — click a part, island or face to apply, Esc drops.` });
 }
 
 /** Let the materials held on the Eyedropper go (Esc). */
@@ -3436,13 +3436,13 @@ export function applyGrab(i: number, tri: number): Promise<void> {
     return Promise.resolve();
   }
   if (whole && i === grab.from) {
-    set({ notice: 'That is where those materials came from Ã¢â‚¬â€ click another part, an island or a face.' });
+    set({ notice: 'That is where those materials came from — click another part, an island or a face.' });
     return Promise.resolve();
   }
   const tris = whole ? null : trisBy(i, tri);
   const targetName = st.parts[i].name;
   pickPaintPart(i);
-  const job = () => task(`Applying materials to ${targetName}Ã¢â‚¬Â¦`, async () => {
+  const job = () => task(`Applying materials to ${targetName}…`, async () => {
     // a fill's maps load before anything changes; a missing one still applies, in its tint on white
     const ids = [...new Set(grab.layers.flatMap((l) => (l.fill && l.fill.asset !== SOLID ? [l.fill.asset] : [])))];
     const maps = new Map<string, MaterialPixels>();
@@ -3572,7 +3572,7 @@ export function paintPress(i: number, tri: number, at: [number, number, number] 
   if (!out || !uvs[i] || get().busy) return false;
   if (committing) return false;
   if (mods.ctrl) { pickPaintPart(i); return false; }
-  // The Eyedropper: Material copies the clicked part's material layers (fills, solids, generators, bevels Ã¢â‚¬â€ not decals,
+  // The Eyedropper: Material copies the clicked part's material layers (fills, solids, generators, bevels — not decals,
   // not hand paint) onto the part the panels show; Color takes the surface's colour, roughness and metallic.
   if (paint.tool === 'picker') {
     if (paint.pickMode === 'material') {
@@ -3595,7 +3595,7 @@ export function paintPress(i: number, tri: number, at: [number, number, number] 
     // pick, so the frame and the Decal actions go and the next Delete clears paint rather than removing the layer.
     // Place: one click puts the armed mark there (Alt too).
     if (paint.decalMode === 'draw' && !mods.alt) {
-      if (!drawArmed()) { set({ error: 'Pick a line, pad or grip panel (Assets Ã¢â‚¬Âº Geometry) to draw.' }); return false; }
+      if (!drawArmed()) { set({ error: 'Pick a line, pad or grip panel (Assets › Geometry) to draw.' }); return false; }
       drawPress(i, tri, at.slice() as [number, number, number]);
       last = { part: i, at: at.slice(), uv: false, fill: false, decal: true, draw: true, pressure: 1, gpu: false };
       return true;
@@ -4008,8 +4008,8 @@ export function setLayerBlend(ch: Channel, mode: BlendMode) {
   editPaintLayer(s.active, { blend: { ...l.blend, [ch]: mode } });
   if (ch === 'color') setPaint({ fillBlend: mode });
 }
-/** The shelf's "blend over paint": what the next material comes in with, and Ã¢â‚¬â€ when the layer just added is a fill,
- *  the one you are looking at Ã¢â‚¬â€ its Base Color blend now, so the fix does not need a trip to the Layers panel. */
+/** The shelf's "blend over paint": what the next material comes in with, and — when the layer just added is a fill,
+ *  the one you are looking at — its Base Color blend now, so the fix does not need a trip to the Layers panel. */
 export function setFillBlend(mode: BlendMode) {
   const i = get().activePart;
   const l = get().parts[i] ? texSet(i).layers[texSet(i).active] : null;
@@ -4040,7 +4040,7 @@ export const beginPaintEdit = () => {
 /** The first edit of a drag: take the step the pointerdown deferred. */
 function ensureStep(...ts: TexSet[]) { if (sliderStep === ts[0]) { sliderStep = null; step(...ts); } }
 export const setLinkSets = (linkSets: boolean) => set({ linkSets });
-/** View Ã¢â‚¬Âº Reference imageÃ¢â‚¬Â¦: a picture to paint against, shown over the 3D view; null closes it. */
+/** View › Reference image…: a picture to paint against, shown over the 3D view; null closes it. */
 export function setRefImage(refImage: State['refImage']) {
   const old = get().refImage;
   if (old && old.url !== refImage?.url) URL.revokeObjectURL(old.url);
@@ -4053,7 +4053,7 @@ export function pickRefImage() {
   input.onchange = () => { const f = input.files?.[0]; if (f) setRefImage({ url: URL.createObjectURL(f), opacity: get().refImage?.opacity ?? 0.85 }); };
   input.click();
 }
-/** Save the project to `path` without the dialog (scripts and agents; the editor's Save asÃ¢â‚¬Â¦ shows the dialog). */
+/** Save the project to `path` without the dialog (scripts and agents; the editor's Save as… shows the dialog). */
 export const saveProjectTo = (path: string) => { set({ project: path }); return writeProject('save'); };
 /** The parts an add or edit goes to: the active one, and with All sets on every other visible part too. */
 const targetParts = () => { const a = get().activePart; return [a, ...(get().linkSets ? visibleParts().filter((j) => j !== a) : [])].filter((i) => get().parts[i]); };
@@ -4169,7 +4169,7 @@ export function loadMaterials() {
 }
 const materialOf = (id: string) => get().materials.find((m) => m.id === id) ?? null;
 function addImported(m: MaterialAsset) { set((s) => ({ materials: [m, ...s.materials.filter((x) => x.id !== m.id)] })); }
-export const importMaterialFiles = (name: string, files: File[]) => task('Importing a materialÃ¢â‚¬Â¦', async () => {
+export const importMaterialFiles = (name: string, files: File[]) => task('Importing a material…', async () => {
   const m = await materialFromFiles(name, files);
   if (!m) throw new Error('No base color map was found in that folder.');
   addImported(m);
@@ -4201,7 +4201,7 @@ export function pickDecal(id: string) {
     paintTab: 'assets', assetTab: a.shape || a.relief ? 'geometry' : 'decals', error: null,
   }));
 }
-export const importDecal = (file: File) => task('Importing a decalÃ¢â‚¬Â¦', async () => {
+export const importDecal = (file: File) => task('Importing a decal…', async () => {
   const a = await decalFromFile(file);
   set((s) => ({
     decals: [a, ...s.decals.filter((x) => x.id !== a.id)],
@@ -4234,7 +4234,7 @@ function decalUp(n: [number, number, number]): [number, number, number] {
 /** Is `at` (a point on the surface) on the mark itself? A mark is its footprint, not the ink: a sparse stencil or a
  *  groove-only grip panel is as easy to click as a solid one, and a shape is its outline (which may reach past the
  *  projector's rectangle). Only the projector's depth limits it, so the whole mark can be grabbed from any face it was
- *  wrapped over Ã¢â‚¬â€ a curved grip puts the panel's flanks tens of units behind the tangent plane, where a strict
+ *  wrapped over — a curved grip puts the panel's flanks tens of units behind the tangent plane, where a strict
  *  "inside the rectangle" test used to make most of the mark unclickable. */
 function insideDecal(d: Decal, at: [number, number, number], span: number) {
   const f = decalFrame(d, span), dx = at[0] - f.cx, dy = at[1] - f.cy, dz = at[2] - f.cz;
@@ -4397,7 +4397,7 @@ export function undoDrawPoint() {
   showDrawn();
   return true;
 }
-/** DouglasÃ¢â‚¬â€œPeucker: the corners that keep a freehand run within `tol` (indices, ends kept). */
+/** Douglas–Peucker: the corners that keep a freehand run within `tol` (indices, ends kept). */
 function simplify(pts: [number, number][], tol: number): number[] {
   const keep = new Set([0, pts.length - 1]);
   const walk = (a: number, b: number) => {
@@ -4471,7 +4471,7 @@ function mirrorFrame(r: Output, i: number, d: Decal, axis: 0 | 1 | 2): Pick<Deca
   const o = best * 9, [nx, ny, nz] = bn;
   const off = (want[0] - pos[o]) * nx + (want[1] - pos[o + 1]) * ny + (want[2] - pos[o + 2]) * nz;
   // a reflection turns the frame's handedness over: up reflected with the turn reversed keeps the mark's up, and the
-  // flip puts its right back on the far side (frame u = up Ãƒâ€” n)
+  // flip puts its right back on the far side (frame u = up × n)
   return { center: [want[0] - nx * off, want[1] - ny * off, want[2] - nz * off], normal: bn, up: ref(d.up, false), rotation: -d.rotation, flipH: !d.flipH };
 }
 /** The Mirror tool's copy of the selected mark for a pointer at `at` on part `i`: within reach of the spot symmetric to
@@ -4491,7 +4491,7 @@ function mirrorAt(i: number, tri: number, at: [number, number, number]): { decal
   }
   if (best) return { decal: best, snapped: true };
   const n = faceNormal(out, tri);
-  // reflecting across k turns the facing to n best where d.normal[k] Ã‚Â· n[k] is lowest
+  // reflecting across k turns the facing to n best where d.normal[k] · n[k] is lowest
   const k = [0, 1, 2].reduce((b, a) => (d.normal[a] * n[a] < d.normal[b] * n[b] ? a : b), 0);
   const up = [...d.up] as [number, number, number];
   up[k] = -up[k];
@@ -4507,7 +4507,7 @@ export function mirrorHover(i: number, tri = -1, at?: [number, number, number]) 
   set({ mirrorAim: aim ? { part: i, ...aim } : null });
 }
 /** A Mirror tool click: on a mark it picks that mark to mirror; anywhere else, with a mark picked, it puts a mirrored
- *  copy where the hover showed Ã¢â‚¬â€ its own layer with the same settings, nothing linked Ã¢â‚¬â€ and hands over to the Decal
+ *  copy where the hover showed — its own layer with the same settings, nothing linked — and hands over to the Decal
  *  tool with the copy selected. One undo step. */
 function mirrorPress(i: number, tri: number, at: [number, number, number]) {
   const j = decalUnder(i, at, tri);
@@ -4544,7 +4544,7 @@ function carryUp(up: [number, number, number], normal: [number, number, number])
   return len > 0.2 ? [x / len, y / len, z / len] : decalUp(normal);
 }
 /** Shift while moving a mark (and the panel's Center): put it on the model's middle across the axis the mark faces
- *  along Ã¢â‚¬â€ a gun's two flanks, a scope's bore Ã¢â‚¬â€ so a marking lines up with the one opposite without eyeballing it.
+ *  along — a gun's two flanks, a scope's bore — so a marking lines up with the one opposite without eyeballing it.
  *  Only when it is near: a drag across the model should not be yanked to its centre. */
 function snapMiddle(c: [number, number, number], normal: [number, number, number], force = false): boolean {
   const r = get().result;
@@ -4560,7 +4560,7 @@ function snapMiddle(c: [number, number, number], normal: [number, number, number
 }
 /** Slide the active mark to a point on the surface. Its own plane is kept while the pointer stays on one smooth face
  *  (re-deriving the facing from every triangle it crossed made the mark spin and jump); it turns onto a new face only
- *  when the surface really turns away, more than 15Ã‚Â°. `snap` (Shift) catches the model's middle. */
+ *  when the surface really turns away, more than 15°. `snap` (Shift) catches the model's middle. */
 export function dragDecal(at: [number, number, number], tri?: number, snap = false, bake = true) {
   const i = get().activePart, s = texSet(i), out = get().result?.parts[i];
   if (!out || !s.layers[s.active]?.decal) return;
@@ -4616,7 +4616,7 @@ export function centerDecal() {
   if (snapMiddle(c, a.decal.normal, true)) updateDecal({ center: c });
 }
 /** Turn the projector onto the surface under the mark: the faces round its centre, by how near they are. A mark
- *  dragged over a bevel keeps its old lean until this is asked for (or the surface turns away by more than 15Ã‚Â°). */
+ *  dragged over a bevel keeps its old lean until this is asked for (or the surface turns away by more than 15°). */
 export function alignDecal() {
   const a = activeDecal(), out = get().result?.parts[get().activePart];
   if (!a || !out) return;
@@ -4702,7 +4702,7 @@ export function fitDecal(to: 'faces' | 'part') {
   const normal: [number, number, number] = nl > area * 0.05 ? [sx / nl, sy / nl, sz / nl] : d.normal;
   let reach = 0;
   for (const t of tris) for (let k = 0; k < 9; k += 3) reach = Math.max(reach, Math.hypot(pos[t * 9 + k] - center[0], pos[t * 9 + k + 1] - center[1], pos[t * 9 + k + 2] - center[2]));
-  // the wrap walks the surface, which is longer than the straight line: 2.5Ãƒâ€” covers half way round a sphere
+  // the wrap walks the surface, which is longer than the straight line: 2.5× covers half way round a sphere
   const half = reach * 2.5 + d.shape.cell;
   step(s);
   const l = s.layers[s.active];
@@ -4725,7 +4725,7 @@ export function assignMaterial(id: string, all = false, onto?: { part: number; t
   if (onto) set({ activePart: onto.part });
   const targets = (onto ? [onto.part] : all ? visibleParts() : targetParts()).filter((i) => parts[i] && result.parts[i] && get().uvs[i]);
   if (!targets.length) return;
-  void task(all ? `Filling ${targets.length} partsÃ¢â‚¬Â¦` : 'Loading materialÃ¢â‚¬Â¦', async () => {
+  void task(all ? `Filling ${targets.length} parts…` : 'Loading material…', async () => {
     const maps = await materialPixels(asset);
     const st = get();
     if (!st.result) return;
@@ -4840,7 +4840,7 @@ export function setMaskFx(patch: Partial<MaskFx>, undoable = true) {
 /** Bake AO and edge maps for every visible part, every part casting occlusion on the others. */
 /** Quick bake: the active part only, with every visible part casting occlusion. `allParts` is the slow
  *  version that bakes every texture set; the future Bakery tab owns the full low/high-poly workflow. */
-export const bakePaint = (allParts: boolean | number[] = false) => task('Baking mesh mapsÃ¢â‚¬Â¦', async () => {
+export const bakePaint = (allParts: boolean | number[] = false) => task('Baking mesh maps…', async () => {
   const { result, uvs, activePart, parts } = get();
   if (!result) return;
   const casters = parts.flatMap((p, i) => (p.visible && result.parts[i] ? [result.parts[i].positions] : []));
@@ -4848,7 +4848,7 @@ export const bakePaint = (allParts: boolean | number[] = false) => task('Baking 
   for (const [k, i] of targets.entries()) {
     const s = texSet(i), out = result.parts[i], name = get().parts[i].name;
     const label = targets.length > 1 ? `${name} (${k + 1} of ${targets.length})` : name;
-    set({ busy: `Baking ${label}Ã¢â‚¬Â¦` });
+    set({ busy: `Baking ${label}…` });
     const surf = await texelSurface(s.size, out.positions, uvs[i]);
     // wear and dirt go where the shading breaks: the file's normals, else the view's Sharp edges (never UV seams)
     const part = get().parts[i], normals = part.normals?.length === part.soup.length ? outNormals(out.positions, out.source, part.soup, part.normals) : null;
@@ -5233,7 +5233,7 @@ const presetMove = (kind: Motion, b: Bone): Bone['move'] => {
   if (kind === 'press') return { x: [0, 0], y: [-Math.max(l / 2, l * 0.05), 0], z: [0, 0] };
   return null;
 };
-/** Set a bone's motion: Free / Hinge / Slide / Press / Fixed, or Auto (fit it to its part Ã¢â‚¬â€ joint, direction, roll and
+/** Set a bone's motion: Free / Hinge / Slide / Press / Fixed, or Auto (fit it to its part — joint, direction, roll and
  *  range). The part is the first one bound to the bone, else the active one. */
 export function setBoneMotion(i: number, kind: Motion | 'auto') {
   const s = get(), b = s.rig.bones[i];
@@ -5287,10 +5287,10 @@ export function rigMenu(x?: number, y?: number) {
     ...(['free', 'hinge', 'slide', 'press', 'fixed'] as const).map((k) => ({ label: k[0].toUpperCase() + k.slice(1), run: () => setBoneMotion(i, k), on: motion === k })),
     { kind: 'head', label: 'Relationships', run: () => {} },
     { label: connected ? 'Disconnect from parent' : 'Connect to parent', kbd: 'C', run: () => updateBone(i, { connected: !connected }), off: b.parent < 0, on: connected },
-    { label: 'Add child boneÃ¢â‚¬Â¦', kbd: 'B', run: () => { setRigTool('bone'); chainFrom(i); } },
-    { label: 'FollowÃ¢â‚¬Â¦', kbd: 'F', run: () => armRigConstraint('follow'), off: !canTarget },
-    { label: 'Aim atÃ¢â‚¬Â¦', kbd: 'T', run: () => armRigConstraint('aim'), off: !canTarget },
-    { label: 'PistonÃ¢â‚¬Â¦', kbd: 'P', run: () => armRigConstraint('piston'), off: !canTarget },
+    { label: 'Add child bone…', kbd: 'B', run: () => { setRigTool('bone'); chainFrom(i); } },
+    { label: 'Follow…', kbd: 'F', run: () => armRigConstraint('follow'), off: !canTarget },
+    { label: 'Aim at…', kbd: 'T', run: () => armRigConstraint('aim'), off: !canTarget },
+    { label: 'Piston…', kbd: 'P', run: () => armRigConstraint('piston'), off: !canTarget },
     { kind: 'head', label: 'Bone', run: () => {} },
     { label: 'Flip ends', run: () => flipBone(i) },
     { label: 'Delete bone', kbd: 'X', run: deleteBone },
@@ -5364,8 +5364,8 @@ export function aimPoseAt(i: number, point: RigV3, step = false) {
   const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0).applyQuaternion(q).normalize(), dir.normalize());
   setPose(i, poseFrom(s.rig.bones, frames, i, m.compose(p, turn.multiply(q), sc)), step);
 }
-/** Pose to the end stop, then this: every axis the bone is turned or moved on gets rest Ã¢â‚¬Â¦ here as its range (a slide
- *  pulled back Ã¢â€ â€™ [-travel, 0], a trigger pulled Ã¢â€ â€™ [0, 25Ã‚Â°]), so no one has to know which sign is "back". */
+/** Pose to the end stop, then this: every axis the bone is turned or moved on gets rest … here as its range (a slide
+ *  pulled back → [-travel, 0], a trigger pulled → [0, 25°]), so no one has to know which sign is "back". */
 export function rangeToPose(i: number) {
   const s = get(), b = s.rig.bones[i], p = s.pose[i];
   if (!b || !p) return;
