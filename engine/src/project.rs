@@ -265,8 +265,10 @@ pub fn pick(save: bool, name: &str, dir: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// What the editor sends with a save: the target (`path`, else a dialog; `autosave` writes to `autosave_dir` under
-/// `name` without asking), the document, and what the file already has: `rev` is the revision the editor last saw and
-/// `keep` the blobs unchanged since then (both absent: write the project whole).
+/// `name` without asking, never into the project itself), the document, and what the file already has: `rev` is the
+/// revision the editor last saw and `keep` the blobs unchanged since then (both absent: write the project whole).
+/// An autosave with `base` starts from a copy of that project file, so `rev` / `keep` are the project's; a real save's
+/// `drop` names the autosave it makes obsolete (removed only if it lies in `autosave_dir`).
 #[derive(Deserialize)]
 pub struct SaveHead {
     pub path: Option<String>,
@@ -280,6 +282,24 @@ pub struct SaveHead {
     pub rev: Option<i64>,
     #[serde(default)]
     pub keep: Vec<String>,
+    #[serde(default)]
+    pub base: Option<String>,
+    #[serde(default)]
+    pub drop: Option<String>,
+}
+
+/// This run's autosave of the project called `name` (per process: the desktop app and a browser editor open on the same
+/// model must not overwrite each other).
+pub fn autosave_path(name: &str) -> PathBuf {
+    autosave_dir().join(format!("{name}-{}.{EXT}", std::process::id()))
+}
+
+/// Copy `from` to `to` beside it and rename it over, so a failed copy leaves the last autosave as it was.
+fn copy_over(from: &Path, to: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(autosave_dir()).map_err(|e| file_why(to, e.to_string()))?;
+    let tmp = to.with_extension(format!("{EXT}.saving"));
+    std::fs::copy(from, &tmp).map_err(|e| { let _ = std::fs::remove_file(&tmp); file_why(to, e.to_string()) })?;
+    std::fs::rename(&tmp, to).map_err(|e| { let _ = std::fs::remove_file(&tmp); file_why(to, e.to_string()) })
 }
 
 /// A save: the path written (None: the dialog was cancelled) and the revision it now carries.
@@ -287,9 +307,12 @@ pub fn save_pack(body: &[u8]) -> Result<Saved, String> {
     let p = Pack::decode(body)?;
     let head: SaveHead = serde_json::from_str(&p.json).map_err(err)?;
     let path = if head.autosave {
-        // per process: the desktop app and a browser editor open on the same model must not overwrite each other
         // ponytail: one file per run piles up in the autosave folder; prune old ones if it grows
-        autosave_dir().join(format!("{}-{}.{EXT}", head.name, std::process::id()))
+        let path = autosave_path(&head.name);
+        if let Some(base) = &head.base {
+            copy_over(Path::new(base), &path)?;
+        }
+        path
     } else {
         match head.path.as_ref().filter(|_| !head.save_as).map(PathBuf::from) {
             Some(p) => p,
@@ -300,7 +323,7 @@ pub fn save_pack(body: &[u8]) -> Result<Saved, String> {
         }
     };
     let doc = head.doc.to_string();
-    match head.rev {
+    let done = match head.rev {
         // the file this editor had in hand: write just what changed
         Some(rev) => save_keep(&path, &Pack { json: doc, blobs: p.blobs }, rev, &head.keep),
         // a whole new project (Save As, the first save, or a retry after `stale`)
@@ -313,7 +336,35 @@ pub fn save_pack(body: &[u8]) -> Result<Saved, String> {
                 written,
             })
         }
+    }?;
+    // the work is in the project now: its autosave would only offer an older copy on the next open
+    if let (Some(d), Some(_)) = (head.drop.as_deref().filter(|_| !head.autosave).map(Path::new), &done.path) {
+        if d.parent() == Some(autosave_dir().as_path()) && d.extension().is_some_and(|e| e == EXT) {
+            let _ = std::fs::remove_file(d);
+        }
     }
+    Ok(done)
+}
+
+/// The newest autosave of the project at `path` (`<stem>-<pid>.barista` in `autosave_dir`) written after the file
+/// itself: work a crash (or a closed window) left unsaved, which the editor offers to open instead.
+pub fn newer_autosave(path: &Path) -> Option<PathBuf> {
+    let stem = path.file_stem()?.to_str()?;
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let own = mtime(path)?;
+    std::fs::read_dir(autosave_dir())
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == EXT)
+                && p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.strip_prefix(stem)).and_then(|s| s.strip_prefix('-'))
+                    .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .filter_map(|p| Some((mtime(&p)?, p)))
+        .filter(|(t, _)| *t > own)
+        .max()
+        .map(|(_, p)| p)
 }
 
 #[derive(Deserialize, Default)]
@@ -337,9 +388,11 @@ pub fn open_pack(r: &OpenReq) -> Result<Vec<u8>, String> {
         }
     };
     let Loaded { pack, rev, .. } = read(&path, false)?;
+    let newer = if r.recover { None } else { newer_autosave(&path) };
     let json = format!(
-        r#"{{"path":{},"rev":{rev},"lz4":true,"doc":{}}}"#,
+        r#"{{"path":{},"rev":{rev},"lz4":true,"newer":{},"doc":{}}}"#,
         serde_json::to_string(&path.display().to_string()).map_err(err)?,
+        serde_json::to_string(&newer.map(|p| p.display().to_string())).map_err(err)?,
         pack.json
     );
     Ok(Pack { json, blobs: pack.blobs }.encode())
@@ -453,6 +506,38 @@ mod tests {
         assert!(r.stale);
         assert_eq!(load(&path).unwrap().pack.json, r#"{"v":2}"#);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn an_autosave_never_writes_the_project() {
+        let dir = dir().join("auto");
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = format!("autotest-{}", std::process::id());
+        let path = dir.join(format!("{name}.barista"));
+        let at = serde_json::to_string(&path.display().to_string()).unwrap();
+        let first = save_pack(&Pack { json: format!(r#"{{"path":{at},"name":"{name}","doc":{{"v":1}}}}"#), blobs: vec![blob("part/0/soup", 1000)] }.encode()).unwrap();
+        // the autosave starts from a copy of the project and writes only the edit into that copy
+        let auto = save_pack(&Pack {
+            json: format!(r#"{{"path":null,"autosave":true,"base":{at},"name":"{name}","doc":{{"v":2}},"rev":{},"keep":["part/0/soup"]}}"#, first.rev),
+            blobs: vec![blob("set/0/1/color/0_0", 20)],
+        }.encode()).unwrap();
+        let copy = PathBuf::from(auto.path.clone().unwrap());
+        assert_eq!(copy, autosave_path(&name));
+        assert_eq!(load(&path).unwrap().pack.json, r#"{"v":1}"#, "the project is as it was saved");
+        let back = load(&copy).unwrap();
+        assert_eq!(back.pack.json, r#"{"v":2}"#);
+        assert_eq!(back.pack.blobs.len(), 2, "the copy kept the project's mesh");
+        // opening the project offers the newer autosave
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let head = |b: &[u8]| serde_json::from_str::<serde_json::Value>(&Pack::decode(b).unwrap().json).unwrap()["newer"].clone();
+        let r = OpenReq { path: Some(path.display().to_string()), recover: false };
+        assert_eq!(head(&open_pack(&r).unwrap()).as_str(), Some(copy.display().to_string().as_str()));
+        // a real save drops it, and nothing is offered after
+        let drop = serde_json::to_string(&copy.display().to_string()).unwrap();
+        save_pack(&Pack { json: format!(r#"{{"path":{at},"name":"{name}","doc":{{"v":3}},"drop":{drop}}}"#), blobs: vec![] }.encode()).unwrap();
+        assert!(!copy.exists());
+        assert!(head(&open_pack(&r).unwrap()).is_null());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

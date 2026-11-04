@@ -404,7 +404,8 @@ function savedOpen(): OpenOpts {
 export type Ask =
   | { kind: 'open'; name: string; done: (o: OpenOpts | null) => void }
   | { kind: 'unsaved'; name: string; done: (a: 'save' | 'discard' | null) => void }
-  | { kind: 'rename'; name: string; done: (name: string | null) => void };
+  | { kind: 'rename'; name: string; done: (name: string | null) => void }
+  | { kind: 'recover'; name: string; done: (open: boolean | null) => void };
 export type Workspace = 'uv' | 'doc' | 'paint' | 'rig' | 'render';
 /** Geppetto's tools: pick parts and bones (Add bone works on the part picked), draw extra bones on the model. */
 export type RigTool = 'select' | 'bone';
@@ -839,7 +840,7 @@ export const unwrap = () => task('Unwrapping…', async () => {
   else if (parts.length) await unwrapPart(activePart);
 });
 /** The open question's answer (null: cancelled / Esc). */
-export function answerAsk(v: OpenOpts | 'save' | 'discard' | string | null) {
+export function answerAsk(v: OpenOpts | 'save' | 'discard' | string | boolean | null) {
   const a = get().ask;
   set({ ask: null });
   a?.done(v as never);
@@ -1058,6 +1059,10 @@ export const clearRecent = async () => { await clearRecentFiles(); set({ recent:
 const listRecent = async () => set({ recent: (await recentFiles()).map(({ name, time, path }) => ({ name, time, path })) });
 /** What the open project's file already holds (blob names by content key), so a save writes only what changed. */
 let cache: SaveCache = newCache();
+/** The same for this run's autosave (`%APPDATA%\Barista\autosave`), which never writes into the project's file:
+ *  an autosave of a half-done edit must not become the project. `autoGen` is the document it belongs to. */
+const autoCache: SaveCache = newCache();
+let autoGen = -1;
 /** Which document the cache describes: opening another one drops it (a save still in flight must not touch it). */
 let docGen = 0;
 /** Saves run one at a time: the engine takes a Pack as one staged buffer (src-tauri `stage`), so two at once would mix. */
@@ -1077,14 +1082,18 @@ async function untilIdle() {
 }
 
 /** The document as Ctrl+S found it: taken in this tick, so the write below is a snapshot, not a race with the artist. */
-interface SaveJob { how: 'save' | 'as' | 'auto'; snap: SaveSnapshot; name: string; gen: number; path: string | null }
+interface SaveJob { how: 'save' | 'as' | 'auto'; snap: SaveSnapshot; name: string; gen: number; path: string | null; base: SaveCache }
 function saveJob(how: SaveJob['how']): SaveJob | null {
   const s = get();
   if (!s.parts.length) return null;
+  if (autoGen !== docGen) { resetCache(autoCache); autoGen = docGen; }
+  // an autosave writes onto its last copy, else onto a fresh copy of the project's file (the engine copies it, so only
+  // the edits since the last save are made and sent), else whole
+  const base = how !== 'auto' ? cache : cacheFits(autoCache, null) || !s.project || !cacheFits(cache, s.project) ? autoCache : cache;
   // a composite tile the file holds under the same stamp is only named, not copied in this tick
-  const snap = docOf(s, (i) => setIfAny(s.parts[i].soup), { reuse: (id, key) => cache.keys.get(id) === key });
+  const snap = docOf(s, (i) => setIfAny(s.parts[i].soup), { reuse: (id, key) => base.keys.get(id) === key });
   const name = (s.project?.split(/[\\/]/).pop() ?? baseName()).replace(/\.barista$/i, '');
-  return { how, snap, name, gen: docGen, path: how === 'as' ? null : s.project };
+  return { how, snap, name, gen: docGen, path: how === 'as' ? null : s.project, base };
 }
 const mb = (n: number) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -1094,7 +1103,7 @@ export const saveProject = (as = false) => {
   const job = saveJob(as ? 'as' : 'save');
   if (job) void serialize(() => runSave(job)).catch(saveError);
 };
-/** Autosave: into the project's own file once it has one, else into the engine's autosave folder (File › Recover). */
+/** Save, or autosave: always into the engine's autosave folder (File › Recover), never the project's own file. */
 async function writeProject(how: 'save' | 'as' | 'auto'): Promise<string | null> {
   const job = saveJob(how);
   return job ? serialize(() => runSave(job)) : null;
@@ -1112,20 +1121,24 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
   if (job.gen !== docGen) return null;
   if (!paintIdle()) await untilIdle();
   if (job.gen !== docGen) return null;
-  const path = job.how === 'as' ? null : job.path ?? get().project;
-  const auto = job.how === 'auto' && !path;
+  const auto = job.how === 'auto', c = job.base;
+  const path = auto || job.how === 'as' ? null : job.path ?? get().project;
+  // from the project's file: the engine copies it to the autosave first, so its revision and names hold there
+  const from = auto && c === cache ? get().project : null;
   // the file's own revision and blob names are only known for the project (or autosave file) this editor just had,
   // and only an engine that understands them may be sent a keep list
-  const reuse = !full && job.how !== 'as' && (await saveFormat()) >= 2 && (path ? cacheFits(cache, path) : auto && cacheFits(cache, null));
-  set({ saving: 'Saving…' });
+  const reuse = !full && job.how !== 'as' && (await saveFormat()) >= 2 && (from ? cacheFits(c, from) : path ? cacheFits(c, path) : auto && cacheFits(c, null));
+  set({ saving: auto ? 'Autosaving…' : 'Saving…' });
   try {
-    const prepared = await prepareSave(job.snap, cache, {
-      reuse, path: path ?? (auto ? cache.path : null), auto,
+    const prepared = await prepareSave(job.snap, c, {
+      reuse, path: path ?? (auto ? autoCache.path : null), auto,
       onProgress: ({ bytes }) => set({ saving: bytes ? `Saving… ${mb(bytes)}` : 'Saving…' }),
     });
     const head = {
       path, save_as: job.how === 'as', autosave: auto, name: job.name, doc: job.snap.doc,
-      ...(reuse ? { rev: cache.rev, keep: prepared.keep } : {}),
+      ...(reuse ? { rev: c.rev, keep: prepared.keep, ...(from ? { base: from } : {}) } : {}),
+      // a real save makes this run's autosave an older copy of what the project now holds
+      ...(!auto && autoCache.auto && autoCache.path ? { drop: autoCache.path } : {}),
     };
     // an engine older than format 2 answers with the path alone (or null): it was sent every blob, so its revision is
     // unknown (0) and the next save writes everything again
@@ -1143,7 +1156,10 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
     }
     if (!done.path) return null; // the dialog was cancelled
     // the cache belongs to the file the engine actually wrote (a dialog may have picked a different one)
-    if (job.gen === docGen) { commitCache(cache, { ...prepared.next, path: done.path }, done.rev); cache.path = done.path; }
+    if (job.gen === docGen) {
+      commitCache(auto ? autoCache : cache, { ...prepared.next, path: done.path, auto }, done.rev);
+      if (!auto) resetCache(autoCache);
+    }
     // a file that couldn't be read is worth saying, but the project saved: its layer's pixels are in the file
     if (job.snap.warnings.length) set({ notice: job.snap.warnings[0] });
     if (job.how === 'auto') return done.path;
@@ -1163,12 +1179,26 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
 }
 const mergeById = <T extends { id: string }>(add: T[], have: T[]) => [...add, ...have.filter((x) => !add.some((a) => a.id === x.id))];
 let restoring = false;
-/** File › Open Project…: a `.barista` back as it was saved (`recover`: the dialog opens in the autosave folder). */
+/** File › Open Project…: a `.barista` back as it was saved (`recover`: the dialog opens in the autosave folder). An
+ *  autosave newer than the file (a crash, or a window closed unsaved) is offered first; opened, it stands for the
+ *  project (`as`), unsaved, so Ctrl+S writes it back there. */
+type OpenHead = { cancelled?: boolean; path: string; rev?: number; lz4?: boolean; newer?: string | null; doc: unknown };
 export const openProject = async (path?: string, recover = false) => (await confirmDiscard()) && task('Opening project…', async () => {
-  const { json, blobs } = decodePack(await projectApi.open({ path, recover }));
-  const head = JSON.parse(json) as { cancelled?: boolean; path: string; rev?: number; lz4?: boolean; doc: unknown };
+  let pack = decodePack(await projectApi.open({ path, recover }));
+  let head = JSON.parse(pack.json) as OpenHead, as: string | null = null;
   if (head.cancelled) return;
-  const { state, sets, pixels, assets, names, warnings } = docFrom(head.doc, blobs, head.lz4);
+  if (head.newer) {
+    const name = head.path.split(/[\\/]/).pop() ?? head.path;
+    const pick = await new Promise<boolean | null>((done) => set({ ask: { kind: 'recover', name, done } }));
+    if (pick === null) return;
+    if (pick) {
+      as = head.path;
+      recover = true;
+      pack = decodePack(await projectApi.open({ path: head.newer, recover: true }));
+      head = JSON.parse(pack.json) as OpenHead;
+    }
+  }
+  const { state, sets, pixels, assets, names, warnings } = docFrom(head.doc, pack.blobs, head.lz4);
   ++latest; // whatever was loading is stale now
   ++docGen;
   resetCache(cache);
@@ -1179,7 +1209,7 @@ export const openProject = async (path?: string, recover = false) => (await conf
     resetPaintHistory();
     set((s) => ({ ...state, scene: { ...state.scene, ...restored.scene },
       materials: mergeById(restored.materials, s.materials), decals: mergeById(restored.decals, s.decals), refImage: restored.refImage,
-      project: recover ? null : head.path, saved: !recover, rev: s.rev + 1, uvRev: s.uvRev + 1, edited: false, loading: null,
+      project: recover ? as : head.path, saved: !recover, rev: s.rev + 1, uvRev: s.uvRev + 1, edited: false, loading: null,
       // the Unfold slider is a view of the old model's UVs: a project opens on the model itself
       unfold: 0, partOffset: {}, moveParts: false,
       past: [], future: [], partsPast: [], partsFuture: [], csel: null, selected: [], layerSel: state.parts.length ? [state.activePart] : [], layerAnchor: state.activePart,
@@ -4059,6 +4089,8 @@ export function pickRefImage() {
 }
 /** Save the project to `path` without the dialog (scripts and agents; the editor's Save as… shows the dialog). */
 export const saveProjectTo = (path: string) => { set({ project: path }); return writeProject('save'); };
+/** The two-minute autosave, now (scripts). */
+export const autosaveNow = () => writeProject('auto');
 /** The parts an add or edit goes to: the active one, and with All sets on every other visible part too. */
 const targetParts = () => { const a = get().activePart; return [a, ...(get().linkSets ? visibleParts().filter((j) => j !== a) : [])].filter((i) => get().parts[i]); };
 /** With All sets on, the other visible parts' layer of the same name and kind as `l` (Edge Wear on every part), each

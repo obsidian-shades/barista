@@ -120,8 +120,13 @@ texture views get a menu of their own, `partMenu`, the part under the pointer) o
 `renamePart` keeps names unique and renames the bone named after the part with it.
 Store: `project` (path) and `saved`; any change to parts, uvs, result, uvRev, paintRev, params or resolution clears
 `saved` (the title's dot, AppTabs). File › Open project… / Save (Ctrl+S) / Save as (Ctrl+Shift+S) / Recover autosave…;
-Open Recent keeps projects by path; saves run one at a time (one staged Pack). Autosave every 2 min when unsaved: into
-the project's file, or `%APPDATA%\Barista\autosave\<name>-<pid>.barista` before the first save. Questions are one modal
+Open Recent keeps projects by path; saves run one at a time (one staged Pack). Autosave every 2 min when unsaved, never
+into the project's file (an autosave of a half-done edit must not become the project): always
+`%APPDATA%\Barista\autosave\<name>-<pid>.barista`, its own cache (`autoCache`); the first one after a save starts from
+a copy of the project (`SaveHead.base`, the engine copies it, so only the edits are sent), later ones write onto it; a
+real save names it in `drop` and the engine removes it. Opening a project whose autosave is newer than the file (a crash,
+a window closed unsaved: `open_pack`'s `newer`) asks (`recover` ask): Open autosave opens it as the project, unsaved, so
+Save writes it back there. `autosaveNow()` runs one for scripts; test `an_autosave_never_writes_the_project`. Questions are one modal
 (`shell/AskDialog.tsx`, store `ask` / `answerAsk`): opening a model asks paint resolution, workspace, sharp edges, One atlas, Join into nets and auto unwrap (`openOpts`, remembered in localStorage;
 File › Ask how to open models turns it off; no unwrap = mesh-only stale parts, which Unwrap then does all of), and anything
 replacing an unsaved document or closing the window asks Save / Don't save / Cancel (`confirmDiscard`; Tauri `onCloseRequested`,

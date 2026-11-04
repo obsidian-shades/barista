@@ -42,6 +42,25 @@ export function AskDialog() {
   if (!ask) return null;
   const cancel = () => answerAsk(null);
   if (ask.kind === 'rename') return <RenameDialog name={ask.name} cancel={cancel} />;
+  if (ask.kind === 'recover') return (
+    <div className="exp-scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) cancel(); }}>
+      <div className="exp-dialog ask-dialog" role="alertdialog" aria-modal="true" aria-labelledby="ask-title">
+        <header className="exp-head">
+          <div><h2 id="ask-title">Open the autosave?</h2><span className="hint">{ask.name}</span></div>
+          <button className="exp-close" aria-label="Cancel" title="Cancel (Esc)" onClick={cancel}>×</button>
+        </header>
+        <div className="exp-body"><p className="exp-detail">An autosave of {ask.name} is newer than the file: work that wasn't saved
+          before Barista closed. Open it to carry on (Save writes it into the project), or open the file as it was saved; the
+          autosave stays under File › Recover autosave…</p></div>
+        <footer className="exp-foot">
+          <span className="hint" />
+          <button onClick={cancel}>Cancel</button>
+          <button onClick={() => answerAsk(false)}>Open saved file</button>
+          <button className="primary" autoFocus onClick={() => answerAsk(true)}>Open autosave</button>
+        </footer>
+      </div>
+    </div>
+  );
   const open = () => { if (!again) setAskOnOpen(false); answerAsk(o); };
   const unsaved = ask.kind === 'unsaved';
   return (
