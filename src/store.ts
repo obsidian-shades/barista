@@ -603,7 +603,7 @@ const paintedOn = new WeakMap<TexSet, Layout>();
 /** Paint transfers waiting or running, one set at a time (they share the rasteriser's scratch buffers); a set asked
  *  again before its turn just takes the newer target. */
 const carries: { i: number; ts: TexSet; from: Layout; to: Layout }[] = [];
-let carrying = false;
+let carrying: Promise<void> | null = null;
 /** Part `i` landed on new UVs (`to`): its paint, laid on `from` (or on what it had before it went mesh-only), comes
  *  across onto them (`transferPaint`), then each decal is inked again from its own 3D frame, crisp at the new scale. */
 function carryPaint(i: number, from: Layout | null, to: Layout) {
@@ -615,10 +615,9 @@ function carryPaint(i: number, from: Layout | null, to: Layout) {
   const queued = carries.find((c) => c.ts === ts);
   if (queued) { queued.to = to; queued.i = i; return; }
   carries.push({ i, ts, from: src, to });
-  if (!carrying) void runCarries();
+  carrying ??= runCarries();
 }
 async function runCarries() {
-  carrying = true;
   try {
     for (let c = carries[0]; c; c = carries[0]) {
       const name = get().parts[c.i]?.name ?? 'part';
@@ -652,7 +651,7 @@ async function runCarries() {
         set({ error: `${name}: the paint could not be carried (${e instanceof Error ? e.message : String(e)})` });
       }
     }
-  } finally { carrying = false; }
+  } finally { carrying = null; }
 }
 
 const placeholder = (part: Part): PartOut => {
@@ -4878,6 +4877,8 @@ const HIGH_LAYER = 'High-poly normal';
  *  normal" layer: a new one, or the last bake's replaced. The whole high is one target for every part, so a floater
  *  over a neighbouring part is found too. One undo step. */
 export const bakeHighPoly = (file: File) => task(`Baking ${file.name} onto the model…`, async () => {
+  // a carry still running (just after an open or an unwrap) rebuilds every layer when it ends, the bake's with them
+  await carrying;
   const { result, uvs, parts, params, highRay } = get();
   if (!result) return;
   const { parts: high } = await readParts(file);
