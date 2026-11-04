@@ -20,7 +20,7 @@ import { ToolStrip, type ToolDef } from '../shell/PolyTools';
 import { SelectionControls } from '../shell/Chrome';
 import { ico, Icon, ICON } from '../ui/Icon';
 import {
-  activeDecal, addBevel, editBevel, fitDecal, finishDraw, setGripPreset, shelfDrag, addGenerator, addSolidFill, alignDecal, centerDecal, duplicateDecal, setDecalMode, setLinkSets, addMetalLayer, addPaintLayer, assignMaterial, bakeAllPaint, bakePaint, beginPaintEdit, clearFillMask, deletePaintLayer, deletePickedLayers, duplicatePickedLayers, editGen, editPaintLayer, fillPaintSelection, importDecal, importMaterialFiles,
+  activeDecal, addBevel, editBevel, fitDecal, finishDraw, setGripPreset, shelfDrag, addGenerator, addSolidFill, alignDecal, centerDecal, duplicateDecal, setDecalMode, setLinkSets, addMetalLayer, addPaintLayer, assignMaterial, bakeAllPaint, bakePaint, pickHighPoly, setHighRay, beginPaintEdit, clearFillMask, deletePaintLayer, deletePickedLayers, duplicatePickedLayers, editGen, editPaintLayer, fillPaintSelection, importDecal, importMaterialFiles,
   loadDecals, loadMaterials, modelDiagonal, movePaintLayerTo, exportTarget, toggleBrush, openExport, addFolder, setFolderVisible, setFolderCollapsed, deleteFolder, renameFolder, assignPickedToFolder, saveSmartMaterial, applySmartMaterial, deleteSmartMaterial, copyLayerFilters, pasteLayerFilters, hasFilterClip, pickDecal, pickPaintLayer, pickedLayers, pointer, setStackView, showPaintLayer, setAssetTab, setFillBlend, setFillMask, setLayerBlend, setMaskFx, setPaint, setPaintAO, setPaintTab, setPbr, texSet, undoPaint, redoPaint, paintStepCount, paintHistoryTotal, paintHistoryLabels, jumpPaintHistory, updateDecal, updateFill, useApp, type PaintTool,
 } from '../store';
 
@@ -944,6 +944,7 @@ const GENS: [GenKind, string, string][] = [
 function Bake() {
   const has = useApp((s) => !!s.result && !s.loading && !s.busy), ao = useApp((s) => s.paintAO);
   const baked = useApp((s) => (s.paintRev, !!s.parts[s.activePart] && !!texSet(s.activePart).bake));
+  const ray = useApp((s) => s.highRay);
   return (
     <>
       <div className="tgrid two">
@@ -951,6 +952,9 @@ function Bake() {
         <button disabled={!has} title="Bake every visible texture set; slower, but smart materials on other parts need it" onClick={() => void bakeAllPaint()}>All parts</button>
       </div>
       <label className="toggle" title="Shade the model with the baked ambient occlusion (only on screen; the textures stay as painted)"><input type="checkbox" checked={ao} disabled={!baked} onChange={(e) => setPaintAO(e.target.checked)} />Show AO</label>
+      <div className="tsec"><span className="caps">High poly</span><span className="hint">normals onto every visible part</span></div>
+      <Slide label="Ray distance" tip="How far outside the low poly the rays start, and how far in past it they reach, as a share of the model: as far as the high poly strays from the low, no further (too far and one part's rays find its neighbour)" value={ray * 100} min={0.1} max={10} step={0.1} fmt={(v) => `${sig(v)}%`} set={(v) => setHighRay(v / 100)} />
+      <button className="wide" disabled={!has} title="Pick the high-poly model's file (FBX, OBJ, glTF, STL): its surface normals are baked into each visible part's High-poly normal layer, in the low's tangent space; baking again replaces that layer" onClick={pickHighPoly}>Bake from high poly…</button>
       <div className="tsec"><span className="caps">Generators</span><span className="hint">{baked ? 'a new layer, inside the selection' : 'bakes this part first'}</span></div>
       <div className="tgrid">
         {GENS.map(([k, name, title]) => <button key={k} disabled={!has} title={title} onClick={() => void addGenerator(k)}>{name}</button>)}

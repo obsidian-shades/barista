@@ -482,7 +482,17 @@ depth texels); edge maps = distance to the nearest hard convex / concave edge ov
 shading breaks, `topo.isHard`: the file's normals split across it, else the faces meet past Sharp edges — never UV
 seams, and a low-poly curve's 25° facets stay smooth; the engine's `Edges` the same, `hard_edges_follow_the_shading`), each edge a
 whole segment in a reach-sized grid (not sampled points: an Edge Wear band narrower than the old reach/8 sampling beaded
-into dots). Material view (Substance's, `src/matview.ts`; Shift+right-drag turns the light, `turnLight`, its own `lightRev` so the document stays saved; a floor catches the sun's shadow, Shading › Shadow (`scene.paintShadow`) turns that cast shadow and the floor off; Shading › **Lift** (`scene.paintLift`, on = 0.4, off = 0 and the true studio) is a work light (`matview.fillOf`): a second sun opposite the key, low so tops don't clip, and the plate ×1.6, so both sides are lit and still shade by where they face (glowing the base colour instead flattened the model and washed out the lit side); Background › World shows the plate): in Studio lighting with no plate, Van Gogh lights the model by a bundled
+into dots). **From high poly** (Mesh Maps › Bake from high poly…, store `bakeHighPoly`, paint.ts `bakeHighNormal`):
+the high's file read by `readParts` and moved onto the low's box centre (as Replace model), all its parts one BVH
+(`highMesh`: the file's normals, else creased at 30°); per texel of every visible part a ray starts Ray distance
+(`highRay`, share of the model, 2%) out along the low's shading normal (`shadingNormals`, now in topo.ts: what the
+viewport shades with) and takes the first surface within twice that, so a floater over the low is found before the skin;
+the high's interpolated normal goes into the texel's tangent frame (T from the UVs made perpendicular to the shading
+normal, B on the UVs' side: three's derivative frame), as the set's **High-poly normal** layer (normal channel only, the
+last bake's replaced, PBR switched on, one undo step); a texel no ray reaches stays transparent and the notice says what
+share of the surface found the high. The engine takes it as hand paint (upsampled at export). CPU, ~1.1 µs a ray (2K part a
+few s). Checks in `paint.check.ts`: same surface flat, ±T / ±B leans, mirrored UVs, out of reach, and a faceted 8-sided
+low from a 128-sided high comes out flat. Not yet: AO from the high, a cage mesh, per-part high/low pairing by name. Material view (Substance's, `src/matview.ts`; Shift+right-drag turns the light, `turnLight`, its own `lightRev` so the document stays saved; a floor catches the sun's shadow, Shading › Shadow (`scene.paintShadow`) turns that cast shadow and the floor off; Shading › **Lift** (`scene.paintLift`, on = 0.4, off = 0 and the true studio) is a work light (`matview.fillOf`): a second sun opposite the key, low so tops don't clip, and the plate ×1.6, so both sides are lit and still shade by where they face (glowing the base colour instead flattened the model and washed out the lit side); Background › World shows the plate): in Studio lighting with no plate, Van Gogh lights the model by a bundled
 plate (`PAINT_HDRI`, Dramatic studio) plus a shadow-casting key (`PaintStudio`; Canvas `shadows`), no lamps, no tone curve
 (Substance's Legacy sRGB), and draws the real PBR material (`meshStandardMaterial`: the set's roughness / metallic, or
 Substance's defaults 0.5 / 0.3 / 0 from its `lib-sampler`), smooth shaded within Sharp edges; Show AO puts the baked AO in
@@ -564,7 +574,7 @@ deselects it (layer untouched) and Delete takes the layer out; `node src/pick.ch
 (fills, solids, generators and bevel held on the cursor, applied whole-part or masked to an island, decals and hand paint left
 behind, one undo step each, Esc dropping it); `node
 src/paintundo.check.ts` drives the store's own undo against a stroke that starts
-before the banded composite finishes. Next: high-poly normal / AO bake (cage, ray distance), folders as real groups (opacity / blend / mask,
+before the banded composite finishes. Next: AO from the high poly and a cage mesh, folders as real groups (opacity / blend / mask,
 pass-through), tile-granular dirty compositing, Specular and paintable AO channels.
 
 ## Geppetto (fourth workspace: rigging; `src/rig.ts`, `src/autorig.ts`, `src/panels/Geppetto.tsx`, `src/views/RigView.tsx`)

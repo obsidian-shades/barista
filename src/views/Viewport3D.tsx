@@ -22,7 +22,7 @@ import { outNormals, ownPolygons, topoOfSoup } from '../polyedit';
 import { RefImage } from './RefImage';
 import { activeDecal, partGeo, partMenu, resetPartOffsets, setPartOffset, toggleMoveParts, viewOffset, assignMaterial, dragDecal, dropDecal, beginPaintEdit, finishDecalEdit, mirrorHover, modelDiagonal, moveSymPlane, paintHoverAt, shelfDrag, updateDecal, brushRadius, paintDrag, paintEnd, paintPress, painting, selectPaintOnModel, deselectPaint, deselectDecal, texSet, type PaintMods, clearSelection, contextMenu, kindOf, knifeClick, knifeHover, liveSel, openRecent, pickFile, pointer, sceneGrade, selectElems, selectLoop, setSceneHdri, endChain, selectBone, rigMenu, cancelRigPick, useApp, view3d, type Mode, type Part, type Scene, type SelOp, type ViewOp } from '../store';
 import { setPaintRenderer } from '../gpupaint';
-import { topoOf, polygonsOf, trisOf } from '../topo';
+import { topoOf, polygonsOf, trisOf, shadingNormals } from '../topo';
 import { polyContextMenu } from '../shell/PolyTools';
 import { DisplayModes } from '../shell/Chrome';
 import { SceneSettings } from './SceneSettings';
@@ -1196,46 +1196,7 @@ function PartMesh({ index, result, part, frame, mode, unfold, studio, wireframe,
 }
 
 
-/** Each polygon shades as one face (its triangles' area-weighted normal), as Blender draws a quad or an n-gon that isn't
- *  quite flat; Smooth takes the file's own normals (`fileN`: each corner from the nearest corner of the file triangle it
- *  came from) or, without them, smooths across polygons meeting at less than Sharp edges. Da Vinci shades with it too. */
-export function shadingNormals(p3: Float32Array, pid: ArrayLike<number>, topo: ReturnType<typeof topoOf>, smooth: boolean, sharp: number, fileN: Float32Array | null) {
-  const sum = new Map<number, number[]>(), n = new Float32Array(p3.length), tris = p3.length / 9;
-  const cross = (t: number) => {
-    const o = t * 9, ux = p3[o + 3] - p3[o], uy = p3[o + 4] - p3[o + 1], uz = p3[o + 5] - p3[o + 2], vx = p3[o + 6] - p3[o], vy = p3[o + 7] - p3[o + 1], vz = p3[o + 8] - p3[o + 2];
-    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-  };
-  for (let t = 0; t < tris; t++) {
-    const c = cross(t), key = pid[t] < 0 ? -1 - t : pid[t], s = sum.get(key);
-    if (s) for (let k = 0; k < 3; k++) s[k] += c[k]; else sum.set(key, c);
-  }
-  const unit = new Map<number, number[]>();
-  for (const [key, s] of sum) { const l = Math.hypot(s[0], s[1], s[2]) || 1; unit.set(key, [s[0] / l, s[1] / l, s[2] / l]); }
-  const keyOf = (t: number) => (pid[t] < 0 ? -1 - t : pid[t]), cos = Math.cos((sharp * Math.PI) / 180);
-  for (let t = 0; t < tris; t++) {
-    const own = unit.get(keyOf(t))!;
-    for (let k = 0; k < 3; k++) {
-      let v = own;
-      const o = t * 9 + k * 3;
-      if (fileN && !Number.isNaN(fileN[o])) v = [fileN[o], fileN[o + 1], fileN[o + 2]];
-      else if (smooth) {
-        // the polygons round this corner that meet its own at less than Sharp edges, each once, by area
-        const s = [0, 0, 0], seen = new Set<number>();
-        for (const f of trisOf(topo, topo.vid[t * 3 + k])) {
-          const key = keyOf(f), u = unit.get(key)!;
-          if (seen.has(key) || u[0] * own[0] + u[1] * own[1] + u[2] * own[2] < cos) continue;
-          seen.add(key);
-          const w = sum.get(key)!;
-          for (let i = 0; i < 3; i++) s[i] += w[i];
-        }
-        const l = Math.hypot(s[0], s[1], s[2]);
-        if (l) v = [s[0] / l, s[1] / l, s[2] / l];
-      }
-      n.set(v, t * 9 + k * 3);
-    }
-  }
-  return n;
-}
+export { shadingNormals } from '../topo';
 
 function lineGeo(xyz: Float32Array) {
   const g = new THREE.BufferGeometry();

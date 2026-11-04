@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { alphaAt, type AlphaPixels } from './brushAlphas.ts';
 import { MeshBVH } from 'three-mesh-bvh';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Baked, Surface } from './bake';
 import type { MapKind, MapPixels, MaterialPixels } from './materials';
 import { uvShell } from './uvshell.ts';
@@ -1020,7 +1021,7 @@ export function bordersOf(uvs: ArrayLike<number>, pos?: ArrayLike<number>) {
 }
 
 /** Rasterise triangle `t` into `weight`: `w(x, y, z, i)` (0..1, of texel i's point on the surface). */
-function raster(n: number, pos: ArrayLike<number>, uvs: ArrayLike<number>, t: number, w: (x: number, y: number, z: number, i: number) => number, clip?: [number, number, number, number], write?: (x: number, y: number, z: number, i: number) => void) {
+function raster(n: number, pos: ArrayLike<number>, uvs: ArrayLike<number>, t: number, w: (x: number, y: number, z: number, i: number, b0: number, b1: number, b2: number) => number, clip?: [number, number, number, number], write?: (x: number, y: number, z: number, i: number) => void) {
   const u = [0, 1, 2].map((k) => uvs[t * 6 + k * 2] * n), v = [0, 1, 2].map((k) => uvs[t * 6 + k * 2 + 1] * n);
   const area = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
   if (Math.abs(area) < 1e-9) return;
@@ -1044,7 +1045,7 @@ function raster(n: number, pos: ArrayLike<number>, uvs: ArrayLike<number>, t: nu
     const x3 = b0 * pos[o] + b1 * pos[o + 3] + b2 * pos[o + 6];
     const y3 = b0 * pos[o + 1] + b1 * pos[o + 4] + b2 * pos[o + 7];
     const z3 = b0 * pos[o + 2] + b1 * pos[o + 5] + b2 * pos[o + 8];
-    const i = y * n + x, a = w(x3, y3, z3, i);
+    const i = y * n + x, a = w(x3, y3, z3, i, b0, b1, b2);
     if (a > 0 && mark(i, a)) write?.(x3, y3, z3, i);
   }
 }
@@ -2488,6 +2489,90 @@ export function bakeRelief(s: TexSet, l: PaintLayer, maps: ReliefPixels, pos: Ar
   }
   for (const i of touched) weight[i] = 0;
   touched.length = 0;
+}
+
+/** A high-poly mesh to bake from: its triangles, a BVH over them and a normal per corner (the file's own, else
+ *  smooth within 30°: a sculpt or a subdivided hard-surface high is smooth, its creases are geometry). */
+export interface HighMesh { bvh: MeshBVH; nrm: ArrayLike<number> }
+export function highMesh(parts: { soup: Float32Array; normals?: Float32Array }[]): HighMesh {
+  const all = new Float32Array(parts.reduce((a, p) => a + p.soup.length, 0)), nrm = new Float32Array(all.length);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p.soup, at);
+    if (p.normals?.length === p.soup.length) nrm.set(p.normals, at);
+    else {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(p.soup, 3));
+      nrm.set(toCreasedNormals(g, Math.PI / 6).attributes.normal.array as Float32Array, at);
+    }
+    at += p.soup.length;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(all, 3));
+  // the BVH reorders an index it makes over the corners, so a hit's face.a / b / c are still corner numbers
+  return { bvh: new MeshBVH(g), nrm };
+}
+/** Bake the high mesh's normals into layer `l` (Substance's / Marmoset's high → low). Per texel of the low part a ray
+ *  starts `dist` out along the low's shading normal (`nrm`, per corner: what the viewport shades with) and looks back
+ *  up to 2 × `dist` for the first surface (the cage: a floater above the low is found before the skin under it). The
+ *  high's interpolated normal there is written in the texel's tangent frame — T from the UVs made perpendicular to the
+ *  shading normal, B on the UVs' own side (three's derivative frame, MikkTSpace's handedness) — so a high that is the
+ *  low bakes flat (0.5, 0.5, 1). Texels no ray reaches stay transparent: the low's own shading shows there. Returns how
+ *  many texels found the high, of the surface texels tried. ponytail: CPU rays, ~1 µs each: a 2K part is seconds; on the GPU if it gets heavy. */
+export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, nrm: ArrayLike<number>, high: HighMesh, dist: number, progress?: (f: number) => void) {
+  const n = s.size, out = new Uint8ClampedArray(n * n * 4), done = new Uint8Array(n * n), tris = pos.length / 9;
+  const ray = new THREE.Ray(), dir = new THREE.Vector3(), tri = new THREE.Triangle(), bary = new THREE.Vector3();
+  const geo = high.bvh.geometry.attributes.position, hn = high.nrm;
+  let hits = 0, gx = 0, gy = 0, gz = 1, tx = 1, ty = 0, tz = 0, side = 1, last = performance.now();
+  ensureShell(s, uvs);
+  ready(n);
+  for (let t = 0; t < tris; t++) {
+    const o = t * 9;
+    const e1x = pos[o + 3] - pos[o], e1y = pos[o + 4] - pos[o + 1], e1z = pos[o + 5] - pos[o + 2];
+    const e2x = pos[o + 6] - pos[o], e2y = pos[o + 7] - pos[o + 1], e2z = pos[o + 8] - pos[o + 2];
+    let fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+    const fl = Math.hypot(fx, fy, fz);
+    if (!fl) continue;
+    fx /= fl; fy /= fl; fz /= fl;
+    [tx, ty, tz] = tangentOf(pos, uvs, t, fx, fy, fz);
+    // which way V runs against N × T: a mirrored island's bitangent is the other way
+    const du1 = uvs[t * 6 + 2] - uvs[t * 6], du2 = uvs[t * 6 + 4] - uvs[t * 6], dv1 = uvs[t * 6 + 3] - uvs[t * 6 + 1], dv2 = uvs[t * 6 + 5] - uvs[t * 6 + 1];
+    side = du1 * dv2 - du2 * dv1 < 0 ? -1 : 1;
+    raster(n, pos, uvs, t, (x, y, z, i, b0, b1, b2) => {
+      if (done[i] === 1) return 0; // the first triangle to reach the high keeps the texel
+      let nx = b0 * nrm[o] + b1 * nrm[o + 3] + b2 * nrm[o + 6], ny = b0 * nrm[o + 1] + b1 * nrm[o + 4] + b2 * nrm[o + 7], nz = b0 * nrm[o + 2] + b1 * nrm[o + 5] + b2 * nrm[o + 8];
+      const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+      ray.origin.set(x + nx * dist, y + ny * dist, z + nz * dist);
+      ray.direction.copy(dir.set(-nx, -ny, -nz));
+      const hit = high.bvh.raycastFirst(ray, THREE.DoubleSide, 0, dist * 2);
+      if (!hit?.face) { done[i] = 2; return 0; }
+      const { a, b, c } = hit.face;
+      tri.setFromAttributeAndIndices(geo, a, b, c).getBarycoord(hit.point, bary);
+      let hx = bary.x * hn[a * 3] + bary.y * hn[b * 3] + bary.z * hn[c * 3];
+      let hy = bary.x * hn[a * 3 + 1] + bary.y * hn[b * 3 + 1] + bary.z * hn[c * 3 + 1];
+      let hz = bary.x * hn[a * 3 + 2] + bary.y * hn[b * 3 + 2] + bary.z * hn[c * 3 + 2];
+      // a high wound the other way still faces out where the low does
+      if (hx * nx + hy * ny + hz * nz < 0) { hx = -hx; hy = -hy; hz = -hz; }
+      // T made perpendicular to N, B = ±N × T
+      const d = tx * nx + ty * ny + tz * nz;
+      let ux = tx - nx * d, uy = ty - ny * d, uz = tz - nz * d;
+      const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+      const vx = side * (ny * uz - nz * uy), vy = side * (nz * ux - nx * uz), vz = side * (nx * uy - ny * ux);
+      gx = hx * ux + hy * uy + hz * uz; gy = hx * vx + hy * vy + hz * vz; gz = hx * nx + hy * ny + hz * nz;
+      const gl = Math.hypot(gx, gy, gz) || 1; gx /= gl; gy /= gl; gz /= gl;
+      return 1;
+    }, undefined, (_x, _y, _z, i) => {
+      out[i * 4] = (gx * 0.5 + 0.5) * 255; out[i * 4 + 1] = (gy * 0.5 + 0.5) * 255; out[i * 4 + 2] = (gz * 0.5 + 0.5) * 255; out[i * 4 + 3] = 255;
+      done[i] = 1; hits++;
+    });
+    // the shared scratch clean after every triangle: a stroke may run while this yields
+    for (const i of touched) weight[i] = 0;
+    touched.length = 0;
+    if (performance.now() - last > 40) { progress?.(t / tris); await new Promise((ok) => setTimeout(ok, 0)); ready(n); last = performance.now(); }
+  }
+  l.px = { ...l.px, normal: out };
+  touch(l, 'normal');
+  return { hits, surface: done.reduce((a, d) => a + (d ? 1 : 0), 0) };
 }
 
 /** A part's bevelled edges: per edge `[a xyz, b xyz, na xyz, nb xyz]` (the two faces' normals), and a grid of `radius`

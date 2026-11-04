@@ -1,7 +1,7 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, maskDabUV, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
 import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
@@ -663,5 +663,52 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
   Math.random = rnd;
   assert.equal(ml.mask[32 * 64 + 32 - 4], 0, 'the scattered stamp left its centre');
   assert.ok(ml.mask[32 * 64 + 34] > 0, 'and painted where it landed');
+}
+// High → low: a high that is the low bakes flat; a tilted high normal lands in the tangent frame, mirrored UVs too;
+// a high out of the ray's reach leaves the texels transparent
+{
+  const sq = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
+  const up = new Float32Array(18).map((_, i) => (i % 3 === 2 ? 1 : 0));
+  const uvOf = (mirror: boolean) => sq.flatMap((_, i) => (i % 3 ? [] : [mirror ? 1 - sq[i] : sq[i], sq[i + 1]]));
+  const texelOf = async (highN: number[] | null, mirror = false, lift = 0.005) => {
+    const ts = setOf(new Float32Array(sq), 32), l = newLayer(1);
+    const hs = new Float32Array(sq.map((v, i) => (i % 3 === 2 ? v + lift : v)));
+    const hn = highN ? new Float32Array(18).map((_, i) => highN[i % 3]) : undefined;
+    const { hits, surface } = await bakeHighNormal(ts, l, sq, uvOf(mirror), up, highMesh([{ soup: hs, normals: hn }]), 0.02);
+    const o = (16 * 32 + 16) * 4;
+    return { hits, surface, px: Array.from(l.px.normal!.subarray(o, o + 4)) };
+  };
+  const near = (a: number[], b: number[], why: string) => assert.ok(a.every((x, i) => Math.abs(x - b[i]) <= 2), `${why}: ${a} vs ${b}`);
+  const flat = await texelOf(null);
+  assert.ok(flat.hits > 900 && flat.hits === flat.surface, `every texel of the square reached the high: ${flat.hits} of ${flat.surface}`);
+  near(flat.px, [128, 128, 255, 255], 'the same surface bakes flat');
+  const c = Math.cos(Math.PI / 6) * 127.5 + 127.5;
+  near((await texelOf([0.5, 0, Math.cos(Math.PI / 6)])).px, [191, 128, c, 255], 'leaning along +x is +T');
+  near((await texelOf([0, 0.5, Math.cos(Math.PI / 6)])).px, [128, 191, c, 255], 'leaning along +y is +B');
+  near((await texelOf([0.5, 0, Math.cos(Math.PI / 6)], true)).px, [64, 128, c, 255], 'a mirrored island turns T over');
+  near((await texelOf([0, 0.5, Math.cos(Math.PI / 6)], true)).px, [128, 191, c, 255], 'and keeps B up its V');
+  const far = await texelOf(null, false, 0.5);
+  assert.equal(far.hits, 0, 'a high beyond the ray distance is not found');
+  assert.equal(far.px[3], 0);
+}
+// a faceted low cylinder baked from a smooth high one: in the low's shading-normal frame the result is flat (a face
+// frame would leave each facet's ends 22.5° off, the facets drawn twice)
+{
+  const tube = (sides: number, u = false) => {
+    const p: number[] = [], n: number[] = [], uv: number[] = [];
+    for (let k = 0; k < sides; k++) {
+      const a0 = (k / sides) * Math.PI * 2, a1 = ((k + 1) / sides) * Math.PI * 2;
+      const c = [[a0, 0], [a1, 0], [a1, 1], [a0, 0], [a1, 1], [a0, 1]];
+      for (const [a, h] of c) { p.push(Math.cos(a), h, -Math.sin(a)); n.push(Math.cos(a), 0, -Math.sin(a)); if (u) uv.push(a / (Math.PI * 2), h); }
+    }
+    return { p: new Float32Array(p), n: new Float32Array(n), uv };
+  };
+  const lo = tube(8, true), hi = tube(128);
+  const ts = setOf(lo.p, 64), l = newLayer(1);
+  const { hits, surface } = await bakeHighNormal(ts, l, lo.p, lo.uv, lo.n, highMesh([{ soup: hi.p, normals: hi.n }]), 0.15);
+  assert.ok(hits / surface > 0.99, `the high found everywhere: ${hits} of ${surface}`);
+  let worst = 1;
+  for (let i = 0; i < 64 * 64; i++) if (l.px.normal![i * 4 + 3]) worst = Math.min(worst, l.px.normal![i * 4 + 2] / 127.5 - 1);
+  assert.ok(worst > 0.98, `flat in the shading frame: worst z ${worst.toFixed(3)}`);
 }
 console.log('paint ok');
