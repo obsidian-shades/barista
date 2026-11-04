@@ -1403,6 +1403,8 @@ export interface Layout { pos: ArrayLike<number>; uvs: ArrayLike<number> }
  *  paint, fills', decals' and generators' pixels, layer masks, generator clips, the selection. The bake and the undo
  *  history described the old layout, so they go. The caller composites (and re-bakes decals from their 3D frames). */
 export async function transferPaint(s: TexSet, from: Layout, to: Layout) {
+  // what was laid on `from`: a layer (or high AO) made while this yields is on `to` already, and is left as it is
+  const was = new Set(s.layers), hao = s.highAo;
   const n = s.size, a = await surfaceOfAsync(n, from.pos, from.uvs), b = await surfaceOfAsync(n, to.pos, to.uvs);
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
   for (let k = 0; k < to.pos.length; k++) { lo[k % 3] = Math.min(lo[k % 3], to.pos[k]); hi[k % 3] = Math.max(hi[k % 3], to.pos[k]); }
@@ -1435,6 +1437,7 @@ export async function transferPaint(s: TexSet, from: Layout, to: Layout) {
     return out;
   };
   s.layers = s.layers.map((l) => {
+    if (!was.has(l)) return l;
     const px = Object.fromEntries(Object.entries(l.px).map(([ch, buf]) => [ch, moved(buf!)])) as PaintLayer['px'];
     const next: PaintLayer = { ...l, px, ...(l.mask ? { mask: moved(l.mask, true) } : {}), ...(l.gen?.clip ? { gen: { ...l.gen, clip: moved(l.gen.clip, true) } } : {}) };
     for (const ch of Object.keys(px) as Channel[]) touch(next, ch);
@@ -1443,7 +1446,7 @@ export async function transferPaint(s: TexSet, from: Layout, to: Layout) {
     return next;
   });
   if (s.sel) s.sel = moved(s.sel, true);
-  if (s.highAo) s.highAo = moved(s.highAo);
+  if (s.highAo && s.highAo === hao) s.highAo = moved(s.highAo);
   s.bake = undefined; s.aoTex?.dispose(); s.aoTex = undefined;
   s.past = []; s.future = [];
   s.shellFor = undefined;
@@ -2520,13 +2523,41 @@ export function highMesh(parts: { soup: Float32Array; normals?: Float32Array }[]
   return { bvh: new MeshBVH(g), nrm };
 }
 /** Bake the high mesh's normals into layer `l` (Substance's / Marmoset's high → low). Per texel of the low part a ray
- *  starts `dist` out along the low's shading normal (`nrm`, per corner: what the viewport shades with) and looks back
- *  up to 2 × `dist` for the first surface (the cage: a floater above the low is found before the skin under it). The
+ *  starts on the cage (`cage`, per corner: a cage file's, else `autoCage`, the low pushed out `dist`) and runs toward the
+ *  low's point and `dist` on past it, taking the first surface (a floater above the low is found before the skin under
+ *  it). `nrm` (per corner) is the low's shading normal: what the viewport shades with. The
  *  high's interpolated normal there is written in the texel's tangent frame — T from the UVs made perpendicular to the
  *  shading normal, B on the UVs' own side (three's derivative frame, MikkTSpace's handedness) — so a high that is the
  *  low bakes flat (0.5, 0.5, 1). Texels no ray reaches stay transparent: the low's own shading shows there. Returns how
  *  many texels found the high, of the surface texels tried. ponytail: CPU rays, ~1 µs each: a 2K part is seconds; on the GPU if it gets heavy. */
-export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, nrm: ArrayLike<number>, high: HighMesh, dist: number, progress?: (f: number) => void) {
+/** The low's normal at each corner averaged over every face round its position (hard edges too), unit face normals
+ *  (not area-weighted: a thin bevel strip must still turn the cage round its edge). */
+function averagedNormals(pos: ArrayLike<number>) {
+  const sum = new Map<string, [number, number, number]>(), key = (c: number) => `${pos[c * 3]},${pos[c * 3 + 1]},${pos[c * 3 + 2]}`;
+  for (let o = 0; o < pos.length; o += 9) {
+    const e1x = pos[o + 3] - pos[o], e1y = pos[o + 4] - pos[o + 1], e1z = pos[o + 5] - pos[o + 2];
+    const e2x = pos[o + 6] - pos[o], e2y = pos[o + 7] - pos[o + 1], e2z = pos[o + 8] - pos[o + 2];
+    const f = [e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x], fl = Math.hypot(...f) || 1;
+    for (let k = 0; k < 3; k++) { const a = sum.get(key(o / 3 + k)) ?? [0, 0, 0]; a[0] += f[0] / fl; a[1] += f[1] / fl; a[2] += f[2] / fl; sum.set(key(o / 3 + k), a); }
+  }
+  const out = new Float32Array(pos.length);
+  for (let c = 0; c < pos.length / 3; c++) { const a = sum.get(key(c))!, al = Math.hypot(...a) || 1; for (let k = 0; k < 3; k++) out[c * 3 + k] = a[k] / al; }
+  return out;
+}
+/** The automatic cage: each corner pushed out by `dist` along its averaged normal, so neighbouring faces' rays meet
+ *  across a hard edge instead of fanning apart and leaving a gap. With a cage mesh (`cage`: an inflated copy of the low,
+ *  any triangulation) each corner goes out along that normal to the first point of the cage instead; a corner whose
+ *  line misses the cage keeps the automatic one. */
+export function autoCage(pos: ArrayLike<number>, dist: number, cage?: HighMesh) {
+  const n = averagedNormals(pos), out = new Float32Array(pos.length), ray = new THREE.Ray();
+  for (let c = 0; c < pos.length / 3; c++) {
+    const o = c * 3;
+    const hit = cage?.bvh.raycastFirst(ray.set(ray.origin.set(pos[o], pos[o + 1], pos[o + 2]), ray.direction.set(n[o], n[o + 1], n[o + 2])), THREE.DoubleSide, 0, Infinity);
+    for (let k = 0; k < 3; k++) out[o + k] = hit ? hit.point.getComponent(k) : pos[o + k] + n[o + k] * dist;
+  }
+  return out;
+}
+export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, nrm: ArrayLike<number>, high: HighMesh, dist: number, progress?: (f: number) => void, cage: ArrayLike<number> = autoCage(pos, dist)) {
   const n = s.size, out = new Uint8ClampedArray(n * n * 4), done = new Uint8Array(n * n), tris = pos.length / 9;
   // per texel the point an AO bake should sample from and its normal: on the high where a ray found it, else the low's
   const at = new Float32Array(n * n * 3), up = new Float32Array(n * n * 3);
@@ -2552,9 +2583,13 @@ export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<nu
       if (done[i] === 1) return 0; // the first triangle to reach the high keeps the texel
       let nx = b0 * nrm[o] + b1 * nrm[o + 3] + b2 * nrm[o + 6], ny = b0 * nrm[o + 1] + b1 * nrm[o + 4] + b2 * nrm[o + 7], nz = b0 * nrm[o + 2] + b1 * nrm[o + 5] + b2 * nrm[o + 8];
       const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
-      ray.origin.set(x + nx * dist, y + ny * dist, z + nz * dist);
-      ray.direction.copy(dir.set(-nx, -ny, -nz));
-      const hit = high.bvh.raycastFirst(ray, THREE.DoubleSide, 0, dist * 2);
+      // from the cage's point toward the low's, on past it by `dist`
+      const cx = b0 * cage[o] + b1 * cage[o + 3] + b2 * cage[o + 6], cy = b0 * cage[o + 1] + b1 * cage[o + 4] + b2 * cage[o + 7], cz = b0 * cage[o + 2] + b1 * cage[o + 5] + b2 * cage[o + 8];
+      let dx = x - cx, dy = y - cy, dz = z - cz, len = Math.hypot(dx, dy, dz);
+      if (len < dist * 1e-6) { ray.origin.set(x + nx * dist, y + ny * dist, z + nz * dist); dx = -nx; dy = -ny; dz = -nz; len = dist; }
+      else { ray.origin.set(cx, cy, cz); dx /= len; dy /= len; dz /= len; }
+      ray.direction.copy(dir.set(dx, dy, dz));
+      const hit = high.bvh.raycastFirst(ray, THREE.DoubleSide, 0, len + dist);
       if (!hit?.face) { done[i] = 2; at[i * 3] = x; at[i * 3 + 1] = y; at[i * 3 + 2] = z; up[i * 3] = nx; up[i * 3 + 1] = ny; up[i * 3 + 2] = nz; return 0; }
       const { a, b, c } = hit.face;
       px = hit.point.x; py = hit.point.y; pz = hit.point.z;

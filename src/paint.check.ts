@@ -1,7 +1,7 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, saveSet, restoreSet, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, saveSet, restoreSet, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, autoCage, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
 import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
@@ -732,5 +732,44 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
   let worst = 1;
   for (let i = 0; i < 64 * 64; i++) if (l.px.normal![i * 4 + 3]) worst = Math.min(worst, l.px.normal![i * 4 + 2] / 127.5 - 1);
   assert.ok(worst > 0.98, `flat in the shading frame: worst z ${worst.toFixed(3)}`);
+}
+// a hard edge: the high bulges past the low's sharp corner with a rounded one. Rays straight along each face's normal
+// never meet the high's corner (the baked edge stays sharp); the cage's, averaged over the edge, fan across it
+{
+  const e = 0.02, lo = new Float32Array([
+    0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, // A: z = 0, +z
+    1, 0, 0, 1, 0, -1, 1, 1, -1, 1, 0, 0, 1, 1, -1, 1, 1, 0, // B: x = 1, +x
+  ]);
+  const uv = [0, 0, 0.5, 0, 0.5, 1, 0, 0, 0.5, 1, 0, 1, 0.5, 0, 1, 0, 1, 1, 0.5, 0, 1, 1, 0.5, 1];
+  const fn = new Float32Array(36).map((_, i) => (i < 18 ? [0, 0, 1] : [1, 0, 0])[i % 3]);
+  const hp: number[] = [], hn: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[], na: number[], nb: number[]) => { for (const [p, q] of [[a, na], [b, nb], [c, nb], [a, na], [c, nb], [d, na]]) { hp.push(...p); hn.push(...q); } };
+  quad([0, 0, e], [1, 0, e], [1, 1, e], [0, 1, e], [0, 0, 1], [0, 0, 1]);
+  quad([1 + e, 0, 0], [1 + e, 0, -1], [1 + e, 1, -1], [1 + e, 1, 0], [1, 0, 0], [1, 0, 0]);
+  for (let k = 0; k < 16; k++) {
+    const a0 = (Math.PI / 2) * (1 - k / 16), a1 = (Math.PI / 2) * (1 - (k + 1) / 16), n0 = [Math.cos(a0), 0, Math.sin(a0)], n1 = [Math.cos(a1), 0, Math.sin(a1)];
+    quad([1 + e * n0[0], 0, e * n0[2]], [1 + e * n1[0], 0, e * n1[2]], [1 + e * n1[0], 1, e * n1[2]], [1 + e * n0[0], 1, e * n0[2]], n0, n1);
+  }
+  const hi = highMesh([{ soup: new Float32Array(hp), normals: new Float32Array(hn) }]), dist = 0.05;
+  const tilted = async (cage?: Float32Array) => {
+    const ts = setOf(new Float32Array(lo), 128), l = newLayer(1);
+    await bakeHighNormal(ts, l, lo, uv, fn, hi, dist, undefined, cage);
+    let c = 0;
+    for (let i = 0; i < 128 * 128; i++) if (l.px.normal![i * 4 + 3] && l.px.normal![i * 4 + 2] / 127.5 - 1 < Math.cos((15 * Math.PI) / 180)) c++;
+    return c;
+  };
+  const straight = await tilted(new Float32Array(lo.map((v, i) => v + fn[i] * dist)));
+  const caged = await tilted();
+  assert.equal(straight, 0, 'face-normal rays miss the rounded corner');
+  assert.ok(caged > 20, `the cage's rays find it: ${caged} texels lean`);
+}
+// a cage mesh: each corner out along its averaged normal to the cage, however the cage is triangulated; past it, auto
+{
+  const sq = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0];
+  const big = [-1, -1, 0.3, 2, -1, 0.3, 2, 2, 0.3, -1, -1, 0.3, 2, 2, 0.3, -1, 2, 0.3, 2, -1, 0.3, 2, 2, 0.3]; // one big quad (+ a stray sliver)
+  const c = autoCage(sq, 0.05, highMesh([{ soup: new Float32Array(big.slice(0, 18)) }]));
+  assert.ok(Math.abs(c[2] - 0.3) < 1e-6 && c[0] === 0, 'onto the cage along the normal');
+  const none = autoCage(sq, 0.05, highMesh([{ soup: new Float32Array(sq.map((v, i) => (i % 3 === 0 ? v + 5 : v))) }]));
+  assert.ok(Math.abs(none[2] - 0.05) < 1e-6, 'a line that misses the cage keeps the automatic one');
 }
 console.log('paint ok');

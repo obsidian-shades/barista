@@ -13,7 +13,7 @@ import { clearRecentFiles, forgetRecent, pickWithHandle, recentFiles, remember, 
 import { carryNormals, dissolve, dissolveFaces, limitedDissolve, link, outNormals, ownPolygons, topoOfSoup, triangulate, trisToQuads, type Polys } from './polyedit';
 import { bake, occlusion } from './bake';
 import { resetLight } from './matview';
-import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeHighNormal, highMesh, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
+import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeHighNormal, highMesh, autoCage, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
 import { gpuBegin, gpuDab, gpuFinish, gpuTake } from './gpupaint';
 import { FILL_CHANNELS, loadMaterialLibrary, mapUrl, materialFromFiles, materialPixels, thumbUrl, type MaterialAsset, type MaterialPixels } from './materials';
 import { decalFromFile, decalPixels, decalUrl, loadDecalLibrary, reliefPixels, type DecalAsset } from './decals';
@@ -335,6 +335,9 @@ export interface State {
   paintAO: boolean;
   /** High → low bake: how far the rays start outside the low (and reach in past it), a share of the model's diagonal. */
   highRay: number;
+  /** A cage mesh for the high → low bake (the low inflated over the high, any triangulation, `autoCage`); null: the
+   *  automatic cage, the low pushed out by Ray distance. Not saved. */
+  highCage: { name: string; parts: { name: string; soup: Float32Array }[] } | null;
   /** Van Gogh's All sets: fills, solids, generators and layer edits go to every visible part's set, not just the active one. */
   linkSets: boolean;
   /** A reference picture over the 3D view (View › Reference image…), to paint against. */
@@ -487,7 +490,7 @@ export const useApp = create<State>(() => ({
   scene: { background: '#111111', ...WORK_LIGHT, hdriUrl: null, hdriId: '', hdriName: '', hdriBackground: false, hdriStrength: 1, hdriRotation: 0, hdriBlur: 0, wireframe: false, showEdges: true, showVertices: true, showSeams: true, showGrid: false, showAxes: false,
     lighting: 'studio', matcap: 'clay', bg: 'theme', backface: false, outline: false, specular: true, xray: false, xrayAlpha: 0.5, shadow: false, shadowAmount: 0.4, paintShadow: true, paintLift: 0.4, cavity: false, cavityType: 'both', cavityDistance: 0.2, ridge: 1, valley: 1 }, unfold: 0,
   busy: null, saving: null, error: null, server: 'unknown', shapes: [], loading: null, workspace: savedWorkspace(), triangulate: false, fixNote: null, docView: 'wire', docColor: 'single', showPoles: false, dockWidth: saved('dockWidth', 300, 260, 420), colorOpen: saved('colorOpen', 1, 0, 1) === 1, viewSplit: saved('viewSplit', 0.55, 0.2, 0.8), docTool: null, uvTool: null, rig: { bones: [], bind: [] }, rigSel: -1, rigTool: 'select', rigMode: 'edit', pose: [], rigChain: null, rigEnd: 'body', rigGizmo: 'move', rigGizmoOn: false, rigPick: null, rigView: 'bones', rigPast: [], rigFuture: [], show: { spin: 30, open: true, tween: 0.9, rim: '#ffffff', rimPower: 1, key: 1, bg: '#050506', floor: false, cine: true, dust: false, dof: 0, bloom: 0, grain: 0.15, exposure: 0, handheld: false, letterbox: false, still: 3840 }, showPlay: true, showRec: null, project: null, saved: true, recent: [], docOpts: { slide: 0.25, angle: 5, relax: 30 }, slideBorders: true, docMove: null, docKnife: null, partOffset: {}, moveParts: false, moveOnSurface: true,
-  paint: { tool: 'brush', pickMode: 'material' as PickMode, grab: null, color: '#c0392b', rough: 0.5, metal: 0, on: { color: true, emissive: false, rough: false, metal: false, normal: false, height: false, user: false, opacity: false }, size: 3, flow: 0.6, hardness: 0.5, tip: 'round' as BrushTip, tipAngle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, radial: 1, radialAxis: 1, spacing: 0.125, pressureSize: true, pressureFlow: true, by: 'island' as FillBy, angle: 30, decalMode: 'edit' as DecalMode, decalSel: true,  decalAsset: '', decalTint: '#ffffff', decalSize: 14, decalRotation: 0, fillBlend: 'normal' as BlendMode }, paintChannel: 'material', paintRev: 0, paintPanel: 0, paintLive: 0, lightRev: 0, layerPick: [], stackView: 'layers', paintAO: true, highRay: 0.02, linkSets: false, refImage: null,
+  paint: { tool: 'brush', pickMode: 'material' as PickMode, grab: null, color: '#c0392b', rough: 0.5, metal: 0, on: { color: true, emissive: false, rough: false, metal: false, normal: false, height: false, user: false, opacity: false }, size: 3, flow: 0.6, hardness: 0.5, tip: 'round' as BrushTip, tipAngle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, radial: 1, radialAxis: 1, spacing: 0.125, pressureSize: true, pressureFlow: true, by: 'island' as FillBy, angle: 30, decalMode: 'edit' as DecalMode, decalSel: true,  decalAsset: '', decalTint: '#ffffff', decalSize: 14, decalRotation: 0, fillBlend: 'normal' as BlendMode }, paintChannel: 'material', paintRev: 0, paintPanel: 0, paintLive: 0, lightRev: 0, layerPick: [], stackView: 'layers', paintAO: true, highRay: 0.02, highCage: null, linkSets: false, refImage: null,
   materials: [], materialsLoading: false, materialsError: null, decals: [], decalsLoading: false, decalsError: null, paintTab: 'layers', assetTab: 'materials', texturePreset: 'generic', exportSize: saved('exportSize', 4096, 256, 16384),
   brushOpen: false, brushAnchor: null, aboutOpen: false, brushPresets: readBrushPresets(), smartMaterials: readSmartMaterials(), alphas: [],
   exportOpen: false, exportKind: savedStr('exportKind', 'textures', ['textures', 'model'] as const), exportModel: savedStr('exportModel', 'fbx', ['fbx', 'glb', 'obj'] as const),
@@ -4864,6 +4867,15 @@ export const bakePaint = (allParts: boolean | number[] = false) => task('Baking 
 });
 export const bakeAllPaint = () => bakePaint(true);
 export const setHighRay = (highRay: number) => set({ highRay });
+/** Maps › Cage…: an inflated copy of the low (same triangles, same order) the bake's rays start from. */
+export function pickCage() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.fbx,.obj,.glb,.gltf,.stl';
+  input.onchange = () => { const f = input.files?.[0]; if (f) void task(`Reading ${f.name}…`, async () => { const { parts } = await readParts(f); set({ highCage: { name: f.name, parts: parts.map((p) => ({ name: p.name, soup: p.soup })) } }); }); };
+  input.click();
+}
+export const clearCage = () => set({ highCage: null });
 /** Maps › From high poly…: pick the high's file. */
 export function pickHighPoly() {
   const input = document.createElement('input');
@@ -4879,13 +4891,15 @@ const HIGH_LAYER = 'High-poly normal';
 export const bakeHighPoly = (file: File) => task(`Baking ${file.name} onto the model…`, async () => {
   // a carry still running (just after an open or an unwrap) rebuilds every layer when it ends, the bake's with them
   await carrying;
-  const { result, uvs, parts, params, highRay } = get();
+  const { result, uvs, parts, params, highRay, highCage } = get();
   if (!result) return;
   const { parts: high } = await readParts(file);
   // readParts centred the high on its own box; put it where the low sits, as Replace model does. ponytail: assumes the
   // two files' boxes share a middle; a high whose floaters reach past the low's box lands off by half the difference
   const at = boxCentre(parts.map((p) => p.soup));
   for (const h of high) shiftSoup(h.soup, at);
+  // the cage, read already, moved the same way (a copy: it is baked with again)
+  const cageMesh = highCage && highMesh(highCage.parts.map((c) => { const soup = Float32Array.from(c.soup); shiftSoup(soup, at); return { soup }; }));
   const target = highMesh(high), dist = highRay * modelSize(result);
   const todo = visibleParts();
   const sets = todo.map((i) => texSet(i));
@@ -4902,7 +4916,8 @@ export const bakeHighPoly = (file: File) => task(`Baking ${file.name} onto the m
     const j = ts.layers.findIndex((l) => l.name === HIGH_LAYER);
     // a fresh layer object: the undo step shares the old one's buffers
     const l = { ...(j >= 0 ? ts.layers[j] : newLayer(ts.layers.length + 1)), name: HIGH_LAYER, px: {} };
-    const got = await bakeHighNormal(ts, l, out.positions, uvs[i], nrm, target, dist, (f) => set({ busy: `Baking ${file.name} onto ${label} ${Math.round(f * 100)}%` }));
+    const cage = autoCage(out.positions, dist, cageMesh ?? undefined);
+    const got = await bakeHighNormal(ts, l, out.positions, uvs[i], nrm, target, dist, (f) => set({ busy: `Baking ${file.name} onto ${label} ${Math.round(f * 100)}%` }), cage);
     found += got.hits; total += got.surface;
     if (j >= 0) ts.layers[j] = l;
     else { const a = insertAt(ts); ts.layers.splice(a, 0, l); ts.active = a; }
@@ -4918,9 +4933,10 @@ export const bakeHighPoly = (file: File) => task(`Baking ${file.name} onto the m
   await bakePaint(todo.filter((i) => !texSet(i).bake));
   repaint();
   const share = total ? found / total : 0;
-  set({ notice: share < 0.5
+  set({ notice: (share < 0.5
     ? `Only ${Math.round(share * 100)}% of the surface found ${file.name}: is it the same model, in the same place? A longer Ray distance reaches further.`
-    : `Baked ${file.name}: ${Math.round(share * 100)}% of the surface found the high poly.` });
+    : `Baked ${file.name}: ${Math.round(share * 100)}% of the surface found the high poly.`)
+    + (highCage ? ` Rays from ${highCage.name}.` : '') });
 });
 export const setPaintAO = (paintAO: boolean) => set((s) => ({ paintAO, paintRev: s.paintRev + 1 })); // the texture view's Material mode too
 /** Each generator's starting look: worn bare metal on edges, brown grime in crevices, plain dark occlusion. */
