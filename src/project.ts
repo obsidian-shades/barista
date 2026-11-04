@@ -340,7 +340,7 @@ export function docFrom(saved: unknown, packed: Map<string, Uint8Array>, lz4 = f
   };
   const uvs = parts.map((_, i) => (blobs.has(`part/${i}/uv`) ? f32(blobs.get(`part/${i}/uv`)!) : new Float32Array()));
   const pins: State['pins'] = result ? Object.fromEntries(Object.entries(doc.pins ?? {}).map(([i, c]) => [i, { of: result.parts[+i].positions, corners: new Set(c) }])) : {};
-  // per set, its tiles by buffer: `set/<part>/<layer id>/<channel|mask|clip|sel>/<tx>_<ty>`
+  // per set, its tiles by buffer: `set/<part>/<layer id>/<channel|mask|clip|sel|ao>/<tx>_<ty>`
   const tiles = new Map<string, { tx: number; ty: number; data: Uint8Array }[]>();
   const names = new Map<string, string[]>();
   for (const [name, data] of blobs) {
@@ -352,7 +352,7 @@ export function docFrom(saved: unknown, packed: Map<string, Uint8Array>, lz4 = f
     names.get(key)!.push(name);
   }
   const scratch = new Uint8Array(256 * 256 * 4);
-  const pixels = (part: number, size: number) => (id: number, what: Channel | 'mask' | 'clip' | 'sel' | CompMap, stride: number) => {
+  const pixels = (part: number, size: number) => (id: number, what: Channel | 'mask' | 'clip' | 'sel' | 'ao' | CompMap, stride: number) => {
     const into = new Uint8Array(size * size * stride);
     for (const t of tiles.get(`${part}/${id}/${what}`) ?? []) fromTiles(into, size, stride, [lz4 ? { ...t, data: unlz4(t.data, scratch) } : t]);
     return into;

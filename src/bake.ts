@@ -122,17 +122,21 @@ async function aoOnGpu(n: number, { geo, c, R }: ReturnType<typeof modelOf>, sur
 
 /** Bake part `positions` (its texels `surf`) with every part in `all` casting occlusion. */
 export async function bake(n: number, positions: number[], all: ArrayLike<number>[], surf: Surface, progress?: (f: number) => void, hard: Hard = { normals: null, sharp: 20 }): Promise<Baked> {
+  const { ao, R } = await occlusion(n, all, surf, progress && ((f) => progress(f * 0.9)));
+  const span = 2 * R;
+  const [convex, concave] = await edgeDistances(n, positions, surf, 0.05 * span, hard);
+  progress?.(1);
+  return { ...surf, ao, convex, concave, span };
+}
+
+/** Per texel of `surf`, the share of its sky (cosine-weighted) the geometry `all` leaves open: 1 off the surface.
+ *  `R`: the casters' bounding radius. The high-poly bake gives it the high and each texel's point on it. */
+export async function occlusion(n: number, all: ArrayLike<number>[], surf: Surface, progress?: (f: number) => void) {
   const { pos, nrm, has } = surf, model = modelOf(all), R = model.R;
   // lifted off its own surface by a depth texel and a half, so it doesn't shadow itself
   const off = (3 * R) / RES;
-  const span = 2 * R;
-  const gpu = await aoOnGpu(n, model, surf, off, progress && ((f) => progress(f * 0.9)));
-  if (gpu) {
-    const [convex, concave] = await edgeDistances(n, positions, surf, 0.05 * span, hard);
-    progress?.(1);
-    model.geo.dispose();
-    return { ...surf, ao: gpu, convex, concave, span };
-  }
+  const gpu = await aoOnGpu(n, model, surf, off, progress);
+  if (gpu) { model.geo.dispose(); return { ao: gpu, R }; }
   const ao = new Float32Array(n * n), wsum = new Float32Array(n * n);
   await eachView(model, (d, seen) => {
     for (let i = 0; i < n * n; i++) {
@@ -142,14 +146,12 @@ export async function bake(n: number, positions: number[], all: ArrayLike<number
       wsum[i] += w;
       if (seen(pos[i * 3] + nrm[i * 3] * off, pos[i * 3 + 1] + nrm[i * 3 + 1] * off, pos[i * 3 + 2] + nrm[i * 3 + 2] * off)) ao[i] += w;
     }
-  }, progress && ((f) => progress(f * 0.9)));
+  }, progress);
   for (let i = 0; i < n * n; i++) {
     ao[i] = wsum[i] ? ao[i] / wsum[i] : 1;
     if ((i & 262143) === 262143) await new Promise((ok) => setTimeout(ok, 0));
   }
-  const [convex, concave] = await edgeDistances(n, positions, surf, 0.05 * span, hard);
-  progress?.(1);
-  return { ...surf, ao, convex, concave, span };
+  return { ao, R };
 }
 
 /** Per texel, the distance to the nearest hard convex and concave edge of the part (`isHard`), over the edge's

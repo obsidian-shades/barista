@@ -234,7 +234,7 @@ fn apply_filter(te: &mut Texel, f: &Filter) {
     }
 }
 #[derive(Deserialize)]
-struct Set { size: usize, channels: Vec<String>, layers: Vec<Layer>, #[serde(default)] folders: Vec<Folder> }
+struct Set { size: usize, channels: Vec<String>, layers: Vec<Layer>, #[serde(default)] folders: Vec<Folder>, /** AO baked from a high poly (paint.ts `TexSet.highAo`): tiles `set/<part>/0/ao`, [ao, coverage]. */ #[serde(default, rename = "highAo")] high_ao: bool }
 #[derive(Deserialize)]
 struct Part { name: String, #[serde(default = "yes")] visible: bool, #[serde(default)] normals: bool }
 fn yes() -> bool { true }
@@ -405,6 +405,8 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
     let writes = |l: &Layer, ch: &str| l.fill.as_ref().map(|f| &f.channels).or(l.decal.as_ref().map(|d| &d.channels)).is_none_or(|c| c.iter().any(|x| x == ch));
     let blend_of = |l: &Layer, ch: &str| l.blend.get(ch).cloned().unwrap_or_else(|| if ch == "height" { "add".into() } else { "normal".into() });
     let need_ao = occ.is_some();
+    // AO from the high poly where the editor baked it, upsampled like hand paint; the fresh occlusion elsewhere
+    let high_ao = set.high_ao.then(|| tiles(0, "ao", 2));
     let rows: Vec<_> = (0..n)
         .into_par_iter()
         .map(|y| {
@@ -418,7 +420,8 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                 let p = mesh.point(t, b);
                 let nn = mesh.nrm[t];
                 let (u, v) = ((x as f32 + 0.5) / n as f32, (y as f32 + 0.5) / n as f32);
-                let ao = if need_ao { occ.unwrap().ao(p, nn) } else { 1.0 };
+                let from_high = high_ao.as_ref().and_then(|b| (up.sample(b, 2, false, u, v, &mut tmp) > 0.0).then(|| tmp[0] / 255.0));
+                let ao = from_high.unwrap_or_else(|| if need_ao { occ.unwrap().ao(p, nn) } else { 1.0 });
                 row.5[x] = (ao * 255.0).round() as u8;
                 let (mut convex, mut concave) = (f32::NAN, f32::NAN);
                 // every layer's texel, bottom first
@@ -1123,6 +1126,34 @@ mod tests {
         let gap = img.get_pixel((256.0 * (1.0 / 3.0 - 0.02)) as u32 + 2, 256 - 1 - 256 / 4);
         assert_ne!(gap.0, [188, 188, 188], "the gutter is padded");
         assert_eq!(img.get_pixel(256 / 3, 256 - 1 - 256 / 4).0, [188, 188, 188], "beyond the padding");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// A set carrying AO baked from a high poly (`highAo`) exports that AO, not its own fresh occlusion.
+    #[test]
+    fn high_poly_ao_goes_out_as_baked() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("texture-hao-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // one quad over the whole UV square
+        let pos = [0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 0., 0., 1., 1., 0., 0., 1., 0.0f32];
+        let uv = [0., 0., 1., 0., 1., 1., 0., 0., 1., 1., 0., 1.0f32];
+        let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let wn = 64;
+        let ao: Vec<u8> = (0..wn * wn).flat_map(|_| [77u8, 255]).collect();
+        let blobs = vec![("out/0/positions".to_string(), f32s(&pos)), ("part/0/uv".to_string(), f32s(&uv)), ("set/0/0/ao/0_0".to_string(), ao)];
+        let doc = serde_json::json!({
+            "parts": [{ "name": "Q", "visible": true }],
+            "sets": [{ "size": wn, "channels": ["color"], "active": 0, "highAo": true, "layers": [
+                { "id": 1, "name": "Layer 1", "visible": true, "opacity": 1, "px": [], "mask": false }
+            ] }]
+        });
+        let project = dir.join("q.barista");
+        save(&project, &Pack { json: doc.to_string(), blobs }).unwrap();
+        let req = serde_json::json!({ "project": project.display().to_string(), "out": dir.display().to_string(), "size": 128, "base": "t" });
+        export(&Pack { json: req.to_string(), blobs: vec![] }.encode()).unwrap().unwrap();
+        let img = image::open(dir.join("t-Q-AmbientOcclusion.png")).unwrap().to_luma8();
+        // an open flat quad would be 255 by its own occlusion
+        assert_eq!(img.get_pixel(64, 64).0[0], 77);
         std::fs::remove_dir_all(dir).ok();
     }
 

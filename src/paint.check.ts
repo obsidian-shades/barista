@@ -1,7 +1,7 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, saveSet, restoreSet, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
 import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
@@ -690,6 +690,28 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
   const far = await texelOf(null, false, 0.5);
   assert.equal(far.hits, 0, 'a high beyond the ray distance is not found');
   assert.equal(far.px[3], 0);
+  // the AO bake's sample points: on the high where a ray found it (with the high's normal), else the low's own
+  const ts = setOf(new Float32Array(sq), 32), l = newLayer(1), i = 16 * 32 + 16;
+  const tilt = [0.5, 0, Math.cos(Math.PI / 6)];
+  const hi = highMesh([{ soup: new Float32Array(sq.map((v, k) => (k % 3 === 2 ? v + 0.005 : v))), normals: new Float32Array(18).map((_, k) => tilt[k % 3]) }]);
+  const { surf } = await bakeHighNormal(ts, l, sq, uvOf(false), up, hi, 0.02);
+  assert.ok(surf.has[i] && Math.abs(surf.pos[i * 3 + 2] - 0.005) < 1e-4, `sampled on the high: z ${surf.pos[i * 3 + 2]}`);
+  assert.ok(Math.abs(surf.nrm[i * 3] - 0.5) < 1e-3, 'along the high normal');
+  const miss = await bakeHighNormal(setOf(new Float32Array(sq), 32), newLayer(1), sq, uvOf(false), up, highMesh([{ soup: new Float32Array(sq.map((v, k) => (k % 3 === 2 ? v + 0.5 : v))) }]), 0.02);
+  assert.ok(miss.surf.has[i] && miss.surf.pos[i * 3 + 2] === 0 && miss.surf.nrm[i * 3 + 2] === 1, 'a miss samples the low');
+  // a set's high AO stands in for the bake's own, and is saved and restored with the set
+  const n = 32, h = new Uint8Array(n * n * 2);
+  h[i * 2] = 51; h[i * 2 + 1] = 255;
+  ts.highAo = h;
+  const ones = new Float32Array(n * n).fill(1);
+  setBaked(ts, { ...surf, ao: ones, convex: ones, concave: ones, span: 1 });
+  assert.ok(Math.abs(ts.bake!.ao[i] - 0.2) < 1e-6, 'the high AO where it was baked');
+  assert.equal(ts.bake!.ao[i + 1], 1, 'the low AO elsewhere');
+  const { saved, buffers } = saveSet(ts);
+  const b = buffers.find((x) => x.what === 'ao')!;
+  assert.ok(saved.highAo && b.stride === 2 && b.id === 0, 'saved as set/<part>/0/ao');
+  const back = restoreSet(new Float32Array(sq.map((v) => v + 3)), saved, (_id, what, stride) => (what === 'ao' ? new Uint8Array(b.px) : new Uint8Array(n * n * stride)));
+  assert.equal(back.highAo![i * 2], 51, 'restored');
 }
 // a faceted low cylinder baked from a smooth high one: in the low's shading-normal frame the result is flat (a face
 // frame would leave each facet's ends 22.5° off, the facets drawn twice)

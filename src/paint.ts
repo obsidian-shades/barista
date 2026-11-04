@@ -214,7 +214,7 @@ export interface Gen { kind: GenKind; amount: number; soft: number; width: numbe
 interface State { channels: Channel[]; layers: PaintLayer[]; folders?: Folder[]; active: number; sel: Uint8Array | null; undoRect?: [number, number, number, number]; bytes?: number }
 /** The composite: `color` (sRGB) and `orm` (G roughness, B metallic, as three and glTF read them); `shade` darkens
  *  what's outside the selection; `normal` (tangent space, RGB) and `height` (R) are the extra PBR maps. */
-export interface TexSet extends State { size: number; color: THREE.DataTexture; emissive: THREE.DataTexture; user: THREE.DataTexture; opacity: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean; /** How the material shows the channels: emissive strength (1) and the Opacity cut-out threshold (0.5), viewport and export alike. */ emit?: number; cut?: number }
+export interface TexSet extends State { size: number; color: THREE.DataTexture; emissive: THREE.DataTexture; user: THREE.DataTexture; opacity: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean; /** How the material shows the channels: emissive strength (1) and the Opacity cut-out threshold (0.5), viewport and export alike. */ emit?: number; cut?: number; /** AO baked from a high poly (store `bakeHighPoly`), per texel [ao, coverage]: it stands in for the low's own AO wherever the bake is read (`setBaked`), and the export reads it too. */ highAo?: Uint8Array }
 export type BrushTip = 'round' | 'square' | 'chalk' | 'spray' | 'ring';
 export interface Brush { radius: number; flow: number; hardness: number; erase: boolean; tip?: BrushTip; values: Partial<Record<Channel, number[]>>; /** An image stamp (brushAlphas.ts): its coverage replaces the procedural tip. */ alpha?: AlphaPixels; /** The screen's right and up in world space, so an image stamp stays upright on screen (camera basis). */ basis?: [number, number, number, number, number, number]; /** Tip rotation and flattening in the screen plane. */ angle?: number; roundness?: number; /** Per-stamp scatter and size / flow jitter. */ scatter?: number; sizeJitter?: number; flowJitter?: number; /** Radial symmetry: `radial` copies (1 = off) turned about `radialAxis` through `center`. */ radial?: number; radialAxis?: number; center?: [number, number, number] }
 export type SelOp = 'set' | 'add' | 'sub';
@@ -319,7 +319,7 @@ function touch(l: PaintLayer | null | undefined, what: Channel | 'mask' | 'clip'
 }
 /** A layer's stack entry as a project file keeps it (project.ts): everything but the pixels, which go as tiles. */
 export type SavedLayer = Omit<PaintLayer, 'px' | 'mask' | 'gen' | 'ver'> & { gen?: Omit<Gen, 'clip'> & { clip: boolean }; mask: boolean; px: Channel[] };
-export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean; emit?: number; cut?: number }
+export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean; emit?: number; cut?: number; /** `TexSet.highAo` is saved under `set/<part>/0/ao`. */ highAo?: boolean }
 export const PAINT_TILE = 256;
 /** `px` (n × n texels of `stride` bytes) as tiles of PAINT_TILE² texels, row by row; tiles whose last byte per texel (the
  *  coverage, or the whole value for a 1-byte mask) is 0 everywhere are left out. A sparse layer (a decal's footprint, a
@@ -353,7 +353,7 @@ export function fromTiles<T extends Uint8Array | Uint8ClampedArray>(into: T, n: 
 }
 /** A part's set as a saved project had it: its stack, with `pixels(layer id, channel | 'mask' | 'clip' | 'sel', stride)`
  *  giving each buffer back (the selection is under layer id 0). Layer ids carry on past the highest one loaded. */
-export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: number, what: Channel | 'mask' | 'clip' | 'sel' | CompMap, stride: number) => Uint8Array) {
+export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: number, what: Channel | 'mask' | 'clip' | 'sel' | 'ao' | CompMap, stride: number) => Uint8Array) {
   const s = setOf(soup, saved.size);
   s.channels = saved.channels;
   s.folders = saved.folders ? saved.folders.map((f) => ({ ...f })) : [];
@@ -366,6 +366,7 @@ export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: num
   }));
   s.active = Math.min(saved.active, s.layers.length - 1);
   s.sel = saved.sel ? pixels(0, 'sel', 1) : null;
+  s.highAo = saved.highAo ? pixels(0, 'ao', 2) : undefined;
   s.past = []; s.future = []; s.bake = undefined; s.aoTex = undefined;
   footprints.delete(s);
   ids = Math.max(ids, ...s.layers.map((l) => l.id));
@@ -390,8 +391,8 @@ export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: num
 }
 /** The set as a project saves it: the stack, and every pixel buffer to tile. `ver` moves when a buffer was written in
  *  place (project.ts keys its blobs by it, so a re-baked generator is not mistaken for the one already saved). */
-export function saveSet(s: TexSet): { saved: SavedSet; buffers: { id: number; what: Channel | 'mask' | 'clip' | 'sel'; px: Uint8Array | Uint8ClampedArray; stride: number; ver: number }[] } {
-  const buffers: { id: number; what: Channel | 'mask' | 'clip' | 'sel'; px: Uint8Array | Uint8ClampedArray; stride: number; ver: number }[] = [];
+export function saveSet(s: TexSet): { saved: SavedSet; buffers: { id: number; what: Channel | 'mask' | 'clip' | 'sel' | 'ao'; px: Uint8Array | Uint8ClampedArray; stride: number; ver: number }[] } {
+  const buffers: { id: number; what: Channel | 'mask' | 'clip' | 'sel' | 'ao'; px: Uint8Array | Uint8ClampedArray; stride: number; ver: number }[] = [];
   const layers = s.layers.map(({ px, mask, gen, ver, ...l }): SavedLayer => {
     const stamp = ver ?? {};
     for (const ch of Object.keys(px) as Channel[]) buffers.push({ id: l.id, what: ch, px: px[ch]!, stride: CHANNELS[ch].k + 1, ver: stamp[ch] ?? 0 });
@@ -401,7 +402,8 @@ export function saveSet(s: TexSet): { saved: SavedSet; buffers: { id: number; wh
   });
   // the selection is document state (Photoshop's): saving it with the paint keeps it across a reopen
   if (s.sel) buffers.push({ id: 0, what: 'sel', px: s.sel, stride: 1, ver: 0 });
-  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, folders: s.folders ? [...s.folders] : [], ...(s.sel ? { sel: true } : {}), ...(s.emit !== undefined ? { emit: s.emit } : {}), ...(s.cut !== undefined ? { cut: s.cut } : {}) }, buffers };
+  if (s.highAo) buffers.push({ id: 0, what: 'ao', px: s.highAo, stride: 2, ver: 0 });
+  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, folders: s.folders ? [...s.folders] : [], ...(s.sel ? { sel: true } : {}), ...(s.emit !== undefined ? { emit: s.emit } : {}), ...(s.cut !== undefined ? { cut: s.cut } : {}), ...(s.highAo ? { highAo: true } : {}) }, buffers };
 }
 
 /** Move a set to another resolution: every layer, the selection and the composite are resampled nearest (a hard
@@ -434,6 +436,7 @@ export function resize(s: TexSet, size: number) {
     if (l.gen?.clip) l.gen = { ...l.gen, clip: mapMask(l.gen.clip) };
   }
   if (s.sel) s.sel = mapMask(s.sel);
+  if (s.highAo) s.highAo = new Uint8Array(map(new Uint8ClampedArray(s.highAo.buffer), 2).buffer);
   s.size = m;
   // the old size's textures are replaced outright: three keeps their GPU memory until they are disposed
   const old = [s.color, s.emissive, s.user, s.opacity, s.orm, s.shade, s.normal, s.height, s.aoTex];
@@ -1440,6 +1443,7 @@ export async function transferPaint(s: TexSet, from: Layout, to: Layout) {
     return next;
   });
   if (s.sel) s.sel = moved(s.sel, true);
+  if (s.highAo) s.highAo = moved(s.highAo);
   s.bake = undefined; s.aoTex?.dispose(); s.aoTex = undefined;
   s.past = []; s.future = [];
   s.shellFor = undefined;
@@ -1450,6 +1454,9 @@ export async function transferPaint(s: TexSet, from: Layout, to: Layout) {
 /** The set's baked maps, kept, with AO as a texture the model can be shaded by. */
 export function setBaked(s: TexSet, b: Baked) {
   s.bake = b;
+  // AO from the high poly stands in for the low's own wherever it was baked
+  const h = s.highAo;
+  if (h?.length === b.ao.length * 2) for (let i = 0; i < b.ao.length; i++) if (h[i * 2 + 1]) b.ao[i] = h[i * 2] / 255;
   // linear data, as a material's aoMap reads it
   const t = (s.aoTex ??= tex(s.size, false)), d = t.image.data as Uint8ClampedArray;
   for (let i = 0; i < b.ao.length; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = b.ao[i] * 255; d[i * 4 + 3] = 255; }
@@ -2521,6 +2528,9 @@ export function highMesh(parts: { soup: Float32Array; normals?: Float32Array }[]
  *  many texels found the high, of the surface texels tried. ponytail: CPU rays, ~1 µs each: a 2K part is seconds; on the GPU if it gets heavy. */
 export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, nrm: ArrayLike<number>, high: HighMesh, dist: number, progress?: (f: number) => void) {
   const n = s.size, out = new Uint8ClampedArray(n * n * 4), done = new Uint8Array(n * n), tris = pos.length / 9;
+  // per texel the point an AO bake should sample from and its normal: on the high where a ray found it, else the low's
+  const at = new Float32Array(n * n * 3), up = new Float32Array(n * n * 3);
+  let px = 0, py = 0, pz = 0, wx = 0, wy = 0, wz = 1;
   const ray = new THREE.Ray(), dir = new THREE.Vector3(), tri = new THREE.Triangle(), bary = new THREE.Vector3();
   const geo = high.bvh.geometry.attributes.position, hn = high.nrm;
   let hits = 0, gx = 0, gy = 0, gz = 1, tx = 1, ty = 0, tz = 0, side = 1, last = performance.now();
@@ -2545,14 +2555,16 @@ export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<nu
       ray.origin.set(x + nx * dist, y + ny * dist, z + nz * dist);
       ray.direction.copy(dir.set(-nx, -ny, -nz));
       const hit = high.bvh.raycastFirst(ray, THREE.DoubleSide, 0, dist * 2);
-      if (!hit?.face) { done[i] = 2; return 0; }
+      if (!hit?.face) { done[i] = 2; at[i * 3] = x; at[i * 3 + 1] = y; at[i * 3 + 2] = z; up[i * 3] = nx; up[i * 3 + 1] = ny; up[i * 3 + 2] = nz; return 0; }
       const { a, b, c } = hit.face;
+      px = hit.point.x; py = hit.point.y; pz = hit.point.z;
       tri.setFromAttributeAndIndices(geo, a, b, c).getBarycoord(hit.point, bary);
       let hx = bary.x * hn[a * 3] + bary.y * hn[b * 3] + bary.z * hn[c * 3];
       let hy = bary.x * hn[a * 3 + 1] + bary.y * hn[b * 3 + 1] + bary.z * hn[c * 3 + 1];
       let hz = bary.x * hn[a * 3 + 2] + bary.y * hn[b * 3 + 2] + bary.z * hn[c * 3 + 2];
       // a high wound the other way still faces out where the low does
       if (hx * nx + hy * ny + hz * nz < 0) { hx = -hx; hy = -hy; hz = -hz; }
+      const hl = Math.hypot(hx, hy, hz) || 1; wx = hx / hl; wy = hy / hl; wz = hz / hl;
       // T made perpendicular to N, B = ±N × T
       const d = tx * nx + ty * ny + tz * nz;
       let ux = tx - nx * d, uy = ty - ny * d, uz = tz - nz * d;
@@ -2564,6 +2576,7 @@ export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<nu
     }, undefined, (_x, _y, _z, i) => {
       out[i * 4] = (gx * 0.5 + 0.5) * 255; out[i * 4 + 1] = (gy * 0.5 + 0.5) * 255; out[i * 4 + 2] = (gz * 0.5 + 0.5) * 255; out[i * 4 + 3] = 255;
       done[i] = 1; hits++;
+      at[i * 3] = px; at[i * 3 + 1] = py; at[i * 3 + 2] = pz; up[i * 3] = wx; up[i * 3 + 1] = wy; up[i * 3 + 2] = wz;
     });
     // the shared scratch clean after every triangle: a stroke may run while this yields
     for (const i of touched) weight[i] = 0;
@@ -2572,7 +2585,8 @@ export async function bakeHighNormal(s: TexSet, l: PaintLayer, pos: ArrayLike<nu
   }
   l.px = { ...l.px, normal: out };
   touch(l, 'normal');
-  return { hits, surface: done.reduce((a, d) => a + (d ? 1 : 0), 0) };
+  const has = done.map((d) => (d ? 1 : 0));
+  return { hits, surface: has.reduce((a, d) => a + d, 0), surf: { pos: at, nrm: up, has } };
 }
 
 /** A part's bevelled edges: per edge `[a xyz, b xyz, na xyz, nb xyz]` (the two faces' normals), and a grid of `radius`

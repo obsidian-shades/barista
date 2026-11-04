@@ -11,7 +11,7 @@ import { edgeBetween, polygonsOf, shadingNormals, sidesOf, topoOf, trisOf, verte
 import { health, healthReport, ruleCounts, RULES, setModelSize, type RuleId } from './health';
 import { clearRecentFiles, forgetRecent, pickWithHandle, recentFiles, remember, rememberProject, reopen } from './recent';
 import { carryNormals, dissolve, dissolveFaces, limitedDissolve, link, outNormals, ownPolygons, topoOfSoup, triangulate, trisToQuads, type Polys } from './polyedit';
-import { bake } from './bake';
+import { bake, occlusion } from './bake';
 import { resetLight } from './matview';
 import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeHighNormal, highMesh, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
 import { gpuBegin, gpuDab, gpuFinish, gpuTake } from './gpupaint';
@@ -4906,8 +4906,16 @@ export const bakeHighPoly = (file: File) => task(`Baking ${file.name} onto the m
     found += got.hits; total += got.surface;
     if (j >= 0) ts.layers[j] = l;
     else { const a = insertAt(ts); ts.layers.splice(a, 0, l); ts.active = a; }
+    // AO from the high: only the high casts, sampled on it (where a ray missed, from the low's own point)
+    const { ao } = await occlusion(ts.size, high.map((h) => h.soup), got.surf, (f) => set({ busy: `Baking ${file.name}'s AO onto ${label} ${Math.round(f * 100)}%` }));
+    const h = new Uint8Array(ts.size * ts.size * 2);
+    for (let t = 0; t < ao.length; t++) if (got.surf.has[t]) { h[t * 2] = Math.round(ao[t] * 255); h[t * 2 + 1] = 255; }
+    ts.highAo = h;
+    // the mesh maps take it (Show AO, the generators); a part with none yet bakes them below
+    if (ts.bake) { setBaked(ts, ts.bake); for (const g of ts.layers) if (g.gen) generate(ts, g); }
     composite(ts);
   }
+  await bakePaint(todo.filter((i) => !texSet(i).bake));
   repaint();
   const share = total ? found / total : 0;
   set({ notice: share < 0.5
