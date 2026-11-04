@@ -1155,10 +1155,10 @@ function PartMesh({ index, result, part, frame, mode, unfold, studio, wireframe,
           const emit = ts?.channels.includes('emissive') ? ts.emissive : null;
           const alpha = ts?.channels.includes('opacity') ? ts.opacity : null;
           // an Opacity channel cuts the surface out (alpha test, not blended transparency: no sorting, crisp holes)
-          const cut = alpha ? { alphaMap: alpha, alphaTest: 0.5, transparent: false } : {};
+          const cut = alpha ? { alphaMap: alpha, alphaTest: ts?.cut ?? 0.5, transparent: false } : {};
           if (ts && sc.lighting === 'studio') return pbr
-            ? <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughnessMap={ts.orm} metalnessMap={ts.orm} roughness={1} metalness={1} aoMap={ao} normalMap={normal ? ts.normal : null} normalScale={normal ? NORMAL_SCALE : undefined} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} />
-            : <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughness={0.3} metalness={0} aoMap={ao} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} />; // Substance's default
+            ? <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughnessMap={ts.orm} metalnessMap={ts.orm} roughness={1} metalness={1} aoMap={ao} normalMap={normal ? ts.normal : null} normalScale={normal ? NORMAL_SCALE : undefined} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} emissiveIntensity={ts.emit ?? 1} />
+            : <meshStandardMaterial key={`${key}-${!!ao}-${!!emit}-${!!alpha}`} {...props} {...cut} roughness={0.3} metalness={0} aoMap={ao} emissiveMap={emit} emissive={emit ? '#ffffff' : '#000000'} emissiveIntensity={ts.emit ?? 1} />; // Substance's default
           if (sc.lighting === 'matcap') return <meshMatcapMaterial key={key} {...props} matcap={matcapTexture(sc.matcap)} />;
           if (sc.lighting === 'flat') return <meshBasicMaterial key={key} {...props} />;
           // no plate: Blender's Solid Studio lighting itself (shading.ts), not three's lamps

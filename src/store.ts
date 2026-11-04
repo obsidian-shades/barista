@@ -1358,14 +1358,16 @@ export const exportTextures = (to?: 'gltf') => task('Exporting texturesÃ¢â‚
   if (withFbx) {
     const ps = exportParts();
     if (!ps) return;
-    const slots: [Channel, FbxSlot][] = [['color', 'DiffuseColor'], ['metal', 'ReflectionFactor'], ['rough', 'ShininessExponent'], ['normal', 'NormalMap']];
+    // Opacity rides in BaseColor's alpha (engine `write_maps`), which Blender's importer reads off TransparentColor
+    const slots: [Channel, FbxSlot, Channel?][] = [['color', 'DiffuseColor'], ['metal', 'ReflectionFactor'], ['rough', 'ShininessExponent'], ['normal', 'NormalMap'], ['emissive', 'EmissiveColor'], ['opacity', 'TransparentColor', 'color']];
     // One atlas: the parts share one UV square, so the engine writes one set of maps for all of them and every part
     // goes in one material on those maps; else a material and a set of maps per part
     const shared = new Set(ps.flatMap(({ i }) => setIfAny(s.parts[i].soup)?.channels ?? []));
     for (const { i, part } of ps) {
       const ts = setIfAny(s.parts[i].soup), chans = atlas ? shared : new Set(ts?.channels ?? []);
       part.material = atlas ? base : part.name;
-      if (ts || (atlas && shared.size)) part.maps = Object.fromEntries(slots.filter(([ch]) => ch === 'color' || chans.has(ch)).map(([ch, slot]) => [slot, `${atlas ? base : `${base}-${part.name}`}-${CHANNELS[ch].file}.png`]));
+      part.emit = ts?.emit;
+      if (ts || (atlas && shared.size)) part.maps = Object.fromEntries(slots.filter(([ch]) => ch === 'color' || chans.has(ch)).map(([ch, slot, file]) => [slot, `${atlas ? base : `${base}-${part.name}`}-${CHANNELS[file ?? ch].file}.png`]));
     }
     fbx = `${base}.fbx`;
     blobs.push(['fbx', toFbx(ps.map((x) => x.part), s.params.sharp, s.unit, exportBones())]);
@@ -1379,7 +1381,9 @@ export const exportTextures = (to?: 'gltf') => task('Exporting texturesÃ¢â‚
     for (const { i, part } of ps) {
       const ts = setIfAny(s.parts[i].soup), prefix = atlas ? base : `${base}-${part.name}`;
       part.material = atlas ? base : part.name;
-      if (ts || (atlas && shared.size)) part.pbr = { color: `${prefix}-BaseColor.png`, orm: `${prefix}-ORM.png`, ...((atlas ? shared : new Set(ts?.channels)).has('normal') ? { normal: `${prefix}-Normal.png` } : {}) };
+      const chans = atlas ? shared : new Set(ts?.channels);
+      if (ts || (atlas && shared.size)) part.pbr = { color: `${prefix}-BaseColor.png`, orm: `${prefix}-ORM.png`, ...(chans.has('normal') ? { normal: `${prefix}-Normal.png` } : {}),
+        ...(chans.has('emissive') ? { emissive: `${prefix}-Emissive.png`, emit: ts?.emit ?? 1 } : {}), ...(chans.has('opacity') ? { alpha: true, cut: ts?.cut ?? 0.5 } : {}) };
     }
     glb = `${base}-textured.glb`; // never `${base}.glb`: a glTF source sits there, and the export may go beside it
     blobs.push(['glb', toGlb(ps.map((x) => x.part), s.params.sharp, s.unit, exportBones())]);
@@ -4139,6 +4143,13 @@ export function toggleOpacity(on: boolean) {
   setPaint({ on: { ...get().paint.on, opacity: on } });
   if (!on && get().paintChannel === 'opacity') set({ paintChannel: 'material' });
   composite(s);
+  repaint();
+}
+/** The active set's emissive strength / Opacity cut-out threshold (how the material shows them, in the viewport and the export). ponytail: not an undo step. */
+export function setChannelLook(patch: { emit?: number; cut?: number }) {
+  const i = get().activePart;
+  if (!get().parts[i]) return;
+  Object.assign(texSet(i), patch);
   repaint();
 }
 /** Show part `i`'s channel `ch` in the UV view. */

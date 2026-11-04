@@ -213,7 +213,7 @@ export interface Gen { kind: GenKind; amount: number; soft: number; width: numbe
 interface State { channels: Channel[]; layers: PaintLayer[]; folders?: Folder[]; active: number; sel: Uint8Array | null; undoRect?: [number, number, number, number]; bytes?: number }
 /** The composite: `color` (sRGB) and `orm` (G roughness, B metallic, as three and glTF read them); `shade` darkens
  *  what's outside the selection; `normal` (tangent space, RGB) and `height` (R) are the extra PBR maps. */
-export interface TexSet extends State { size: number; color: THREE.DataTexture; emissive: THREE.DataTexture; user: THREE.DataTexture; opacity: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean }
+export interface TexSet extends State { size: number; color: THREE.DataTexture; emissive: THREE.DataTexture; user: THREE.DataTexture; opacity: THREE.DataTexture; orm: THREE.DataTexture; shade: THREE.DataTexture; normal: THREE.DataTexture; height: THREE.DataTexture; past: State[]; future: State[]; ver: number; bake?: Baked; aoTex?: THREE.DataTexture; shell?: Uint8Array; shellFor?: unknown; cov?: Uint8Array; dirty?: [number, number, number, number]; preview?: THREE.Texture; /** Per composite tile, moved by every write to it (`stampTiles`): a save sends only the tiles that moved. */ stamp?: Uint32Array; /** A restored stack whose composite has not been made yet (cleared by a whole composite). */ unlaid?: boolean; /** How the material shows the channels: emissive strength (1) and the Opacity cut-out threshold (0.5), viewport and export alike. */ emit?: number; cut?: number }
 export type BrushTip = 'round' | 'square' | 'chalk' | 'spray' | 'ring';
 export interface Brush { radius: number; flow: number; hardness: number; erase: boolean; tip?: BrushTip; values: Partial<Record<Channel, number[]>>; /** An image stamp (brushAlphas.ts): its coverage replaces the procedural tip. */ alpha?: AlphaPixels; /** The screen's right and up in world space, so an image stamp stays upright on screen (camera basis). */ basis?: [number, number, number, number, number, number]; /** Tip rotation and flattening in the screen plane. */ angle?: number; roundness?: number; /** Per-stamp scatter and size / flow jitter. */ scatter?: number; sizeJitter?: number; flowJitter?: number; /** Radial symmetry: `radial` copies (1 = off) turned about `radialAxis` through `center`. */ radial?: number; radialAxis?: number; center?: [number, number, number] }
 export type SelOp = 'set' | 'add' | 'sub';
@@ -318,7 +318,7 @@ function touch(l: PaintLayer | null | undefined, what: Channel | 'mask' | 'clip'
 }
 /** A layer's stack entry as a project file keeps it (project.ts): everything but the pixels, which go as tiles. */
 export type SavedLayer = Omit<PaintLayer, 'px' | 'mask' | 'gen' | 'ver'> & { gen?: Omit<Gen, 'clip'> & { clip: boolean }; mask: boolean; px: Channel[] };
-export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean }
+export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean; emit?: number; cut?: number }
 export const PAINT_TILE = 256;
 /** `px` (n × n texels of `stride` bytes) as tiles of PAINT_TILE² texels, row by row; tiles whose last byte per texel (the
  *  coverage, or the whole value for a 1-byte mask) is 0 everywhere are left out. A sparse layer (a decal's footprint, a
@@ -356,6 +356,7 @@ export function restoreSet(soup: Float32Array, saved: SavedSet, pixels: (id: num
   const s = setOf(soup, saved.size);
   s.channels = saved.channels;
   s.folders = saved.folders ? saved.folders.map((f) => ({ ...f })) : [];
+  s.emit = saved.emit; s.cut = saved.cut;
   s.layers = saved.layers.map(({ px, mask, gen, ...l }) => ({
     ...l,
     px: Object.fromEntries(px.map((ch) => [ch, new Uint8ClampedArray(pixels(l.id, ch, CHANNELS[ch].k + 1).buffer)])),
@@ -399,7 +400,7 @@ export function saveSet(s: TexSet): { saved: SavedSet; buffers: { id: number; wh
   });
   // the selection is document state (Photoshop's): saving it with the paint keeps it across a reopen
   if (s.sel) buffers.push({ id: 0, what: 'sel', px: s.sel, stride: 1, ver: 0 });
-  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, folders: s.folders ? [...s.folders] : [], ...(s.sel ? { sel: true } : {}) }, buffers };
+  return { saved: { size: s.size, channels: [...s.channels], active: s.active, layers, folders: s.folders ? [...s.folders] : [], ...(s.sel ? { sel: true } : {}), ...(s.emit !== undefined ? { emit: s.emit } : {}), ...(s.cut !== undefined ? { cut: s.cut } : {}) }, buffers };
 }
 
 /** Move a set to another resolution: every layer, the selection and the composite are resampled nearest (a hard
@@ -2659,12 +2660,9 @@ function maskOf(s: TexSet, l: PaintLayer) {
 /** Paint a fill layer's mask on the model: Brush adds, Eraser takes away. */
 export function maskDab(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>, at: number[], b: Brush, uv?: [number, number]) {
   ready(s.size);
-  const r = b.radius, copies = radialCopies(b), c = b.center ?? [0, 0, 0], axis = b.radialAxis ?? 1;
-  for (let k = 0; k < copies; k++) {
-    const p = copies === 1 ? at : radialPoint(at, c, axis, (k / copies) * Math.PI * 2);
-    const [px, py, pz] = p;
-    forNear(pos, px, py, pz, r, (t) => raster(s.size, pos, uvs, t, (x, y, z) => dabCover(b, x - px, y - py, z - pz, x, y, z, r, b.flow)));
-  }
+  const copies = radialCopies(b), c = b.center ?? [0, 0, 0], axis = b.radialAxis ?? 1;
+  // the same stamps as a paint dab (scatter, jitter, tip), only laid into the mask
+  for (let k = 0; k < copies; k++) stampDab(s, pos, uvs, copies === 1 ? at : radialPoint(at, c, axis, (k / copies) * Math.PI * 2), b);
   const m = maskOf(s, l);
   let x0 = s.size, y0 = s.size, x1 = -1, y1 = -1;
   for (const i of touched) {
@@ -2681,10 +2679,7 @@ export function maskDabUV(s: TexSet, l: PaintLayer, u: number, v: number, r: num
   const n = s.size, copies = radialCopies(b);
   for (let k = 0; k < copies; k++) {
     const a = copies === 1 ? 0 : (k / copies) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-    const cx = (0.5 + (u - 0.5) * ca - (v - 0.5) * sa) * n, cy = (0.5 + (u - 0.5) * sa + (v - 0.5) * ca) * n;
-    for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(n - 1, Math.ceil(cy + r)); y++)
-      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(n - 1, Math.ceil(cx + r)); x++)
-        mark(y * n + x, dabCoverUV(b, x + 0.5 - cx, y + 0.5 - cy, r, x, y, b.flow));
+    stampDabUV(s, 0.5 + (u - 0.5) * ca - (v - 0.5) * sa, 0.5 + (u - 0.5) * sa + (v - 0.5) * ca, r, b);
   }
   const m = maskOf(s, l);
   let x0 = n, y0 = n, x1 = -1, y1 = -1;

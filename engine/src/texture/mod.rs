@@ -730,7 +730,13 @@ fn write_maps(dir: &Path, req: &ExportReq, out: &Out, n: usize, prefix: &str, ch
         Ok(())
     };
     let on = |c: &str| channels.iter().any(|x| x == c);
-    write("BaseColor", 3, &|i, o| o.copy_from_slice(&out.color[i]))?;
+    // a set with an Opacity channel puts it in BaseColor's alpha too: glTF's alpha lives there, and Blender's FBX
+    // importer reads TransparentColor's alpha (the editor links it to this file)
+    if on("opacity") {
+        write("BaseColor", 4, &|i, o| { o[..3].copy_from_slice(&out.color[i]); o[3] = out.opacity[i] })?;
+    } else {
+        write("BaseColor", 3, &|i, o| o.copy_from_slice(&out.color[i]))?;
+    }
     match req.preset.as_str() {
         "unreal" => {
             write("Normal", 3, &|i, o| { let v = out.normal[i]; o.copy_from_slice(&[v[0], 255 - v[1], v[2]]) })?;
@@ -1238,6 +1244,12 @@ mod tests {
         assert_eq!(files, ["O-Opacity.png"]);
         let px = image::open(dir.join("O-Opacity.png")).unwrap().to_luma8();
         assert_eq!(px.get_pixel(0, 0)[0], 255, "covered texels are white");
+        // a painted Opacity channel rides in BaseColor's alpha (what the .glb and the FBX's TransparentColor read)
+        let cut: Vec<String> = ["opacity"].iter().map(|s| s.to_string()).collect();
+        let mut files = vec![];
+        write_maps(&dir, &blender, &out, 2, "A", &cut, false, &mut files).unwrap();
+        let px = image::open(dir.join("A-BaseColor.png")).unwrap().to_rgba8();
+        assert_eq!(px.get_pixel(0, 0).0, [1, 2, 3, 15]);
         std::fs::remove_dir_all(dir).ok();
     }
 }

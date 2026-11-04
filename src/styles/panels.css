@@ -261,6 +261,7 @@ button.primary.wide { justify-content: center; }
 /* Layer settings (Van Gogh): every row on one grid — name | control | value — with the same widths in every section,
    so sliders and readouts line up from Layer to Surface to Projection; a control without a value spans both. */
 .lprops, .decalsettings { --pname: 64px; --pval: 52px; }
+.chanlook { display: grid; gap: 4px; padding: 6px 10px; --pname: 84px; --pval: 36px; }
 .psettings { display: grid; gap: 12px; }
 .psec { display: grid; gap: 6px; }
 .prow { display: grid; grid-template-columns: var(--pname) minmax(0, 1fr) var(--pval); align-items: center; gap: 8px; min-height: var(--ctl); color: var(--muted); }

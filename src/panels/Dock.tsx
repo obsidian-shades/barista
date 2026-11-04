@@ -8,7 +8,7 @@ import { partShot } from '../matview';
 import {
   alignSeamsSel, averageScalesSel, circleBoundarySel, clearSeams, clearSymPlane, copyShapeSel, editSymPlane, mergeSel, normalizeSel, offsetBoundarySel, orientSel, orientWorldSel,
   pasteShapeSel, pickPaintChannel, pickPaintPart, rectifySel, selectAll, selectFlipped, selectMirror, selectPart, partsMenu, clearAllSeams, selectSide, selectSimilar, selectZeroArea,
-  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, toggleEmissive, toggleUser, toggleOpacity, shuffleSel, sortSel, stackSel, stretchSel, straightenSel, symmetrizeSel, texSet,
+  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, toggleEmissive, toggleUser, toggleOpacity, setChannelLook, shuffleSel, sortSel, stackSel, stretchSel, straightenSel, symmetrizeSel, texSet,
   unwrap, useApp,
 } from '../store';
 
@@ -149,6 +149,22 @@ export function Channels() {
           </li>
         ))}
       </ul>
+      {(ts.channels.includes('emissive') || ts.channels.includes('opacity')) && <div className="chanlook">
+      {ts.channels.includes('emissive') && (
+        <label className="prow" title="Emissive strength: how bright the Emissive map glows, in the viewport and the export (glTF emissive strength, the FBX's EmissiveFactor)">
+          <span>Emit strength</span>
+          <input type="range" min={0} max={10} step={0.1} value={ts.emit ?? 1} onChange={(e) => setChannelLook({ emit: +e.target.value })} />
+          <span>{(ts.emit ?? 1).toFixed(1)}</span>
+        </label>
+      )}
+      {ts.channels.includes('opacity') && (
+        <label className="prow" title="Opacity cut-out: texels darker than this are cut out, in the viewport and the .glb (alphaCutoff)">
+          <span>Cut-out</span>
+          <input type="range" min={0.01} max={0.99} step={0.01} value={ts.cut ?? 0.5} onChange={(e) => setChannelLook({ cut: +e.target.value })} />
+          <span>{(ts.cut ?? 0.5).toFixed(2)}</span>
+        </label>
+      )}
+      </div>}
     </>
   );
 }

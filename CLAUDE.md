@@ -142,11 +142,11 @@ The editor paints at a working resolution (the set's size); File › Export… (
 and `src/exporting.ts`: the four presets plus Blender ready, each card saying what it writes (generic = every map and an ORM;
 Unreal = DX normal + ORM; HDRP = MaskMap R metal / G AO / B 0 / A smoothness; URP = Metallic/Smoothness; Blender = generic maps
 plus the FBX with each part's material linked to its PNGs: `ExportPart.maps` → FBX Texture + Video on DiffuseColor /
-ReflectionFactor / ShininessExponent / NormalMap, which Blender's importer wires itself). **glTF (.glb)** = only
+ReflectionFactor / ShininessExponent / NormalMap, plus EmissiveColor (EmissiveFactor = the set's strength) and TransparentColor, which Blender's importer wires itself; a set with an Opacity channel writes BaseColor as RGBA with the opacity in its alpha (`write_maps`), which is what glTF and TransparentColor read). **glTF (.glb)** = only
 `{base}-textured.glb` (never `{base}.glb`: a glTF source may sit beside it): `files.toGlb` writes the mesh in metres (v
 flipped, triangles only), a skin when rigged (joints as local TRS, four strongest bones a vertex) and a metal / rough
 material per set whose images name the maps (`ExportPart.pbr`: BaseColor, ORM as both metallicRoughness and occlusion
-— glTF's own packing — and Normal); the engine's `embed_glb` moves each named PNG into the binary chunk after writing
+— glTF's own packing — and Normal; Emissive as `emissiveTexture`, past strength 1 through `KHR_materials_emissive_strength`; a painted Opacity as `alphaMode` MASK at the set's cut-out); the engine's `embed_glb` moves each named PNG into the binary chunk after writing
 the maps, then removes the loose PNGs (the .glb is the one file; test in `an_atlas_exports_one_set_of_maps`; `files.check.ts` reads a .glb back through three's GLTFLoader).
 The Model tab's glTF of painted parts is that same export (`exportTextures('gltf')`, whatever card Textures is on); with
 no painted part in scope it downloads a plain one from the browser (`exportGlb`, `-unwrapped.glb`, grey materials). Its settings are the size (to 16K),
@@ -380,7 +380,7 @@ engine writes `Emissive.png`; `keepEmissive` keeps the channel when a fill or PB
 and the **User** channel (Channels `+ User`, a spare grayscale map painted with the brush colour's green, saved as
 `comp_user`, exported as `User.png`, not shown on the model), and the **Opacity** channel (Channels `+ Opacity`, white
 opaque / painted black cuts out, saved as `comp_opacity`, exported as `Opacity.png`, and cut out in Studio with
-`alphaMap` + `alphaTest`; without the channel the export's Opacity map is the composite's coverage),
+`alphaMap` + `alphaTest`; without the channel the export's Opacity map is the composite's coverage; the Channels panel's Emit strength / Cut-out are `TexSet.emit` / `cut`, saved in `SavedSet`, read by the viewport and the export, not undo steps),
 and `PaintLayer.levels` is the one-filter form
 `filtersOf` still honours. A set with filters falls back off the GPU composite, and the engine's `Filter` applies the
 same stack at export (test `levels_match_the_editor`). The brush starts
@@ -495,7 +495,7 @@ pane. Unpainted Base Color is Substance's 0.5 linear (188). Baked AO and Curvatu
 the part (texture view). Generators (smart masks: Edge Wear, Dirt, Occlusion) are layers (`gen`) whose coverage comes
 from the bake (`generate`: band from the edge distance, AO, value noise for grunge, amount / softness threshold, the
 selection at creation as `clip`); their settings sit above the layer list and make the layer again live. Brush / Eraser on a
-fill, decal, generator or bevel paint its mask (`maskPainted`), never its pixels, so wear erased by hand stays off when it regenerates.
+fill, decal, generator or bevel paint its mask (`maskPainted`, the same `stampDab` stamps as paint: scatter and jitter too), never its pixels, so wear erased by hand stays off when it regenerates.
 Materials/Decals: `src/materials.ts` loads the 4,981-material purchased pack (`public/assets/materials/pack`) as the
 shelf; the 50-set `public/assets/materials/core` core is only a fallback when the pack is missing. Clicking a shelf tile adds a
 tri-planar fill layer. The shelf's **Blend over paint** (store `paint.fillBlend`, `setFillBlend`) is the Base Color blend
@@ -565,7 +565,7 @@ deselects it (layer untouched) and Delete takes the layer out; `node src/pick.ch
 behind, one undo step each, Esc dropping it); `node
 src/paintundo.check.ts` drives the store's own undo against a stroke that starts
 before the banded composite finishes. Next: high-poly normal / AO bake (cage, ray distance), folders as real groups (opacity / blend / mask,
-pass-through), tile-granular dirty compositing, Specular and paintable AO channels, Emissive / Opacity in the glTF / FBX material.
+pass-through), tile-granular dirty compositing, Specular and paintable AO channels.
 
 ## Geppetto (fourth workspace: rigging; `src/rig.ts`, `src/autorig.ts`, `src/panels/Geppetto.tsx`, `src/views/RigView.tsx`)
 Quick hard-surface rigging (robots, pistons, weapons): Poly Doc's frame (strip | 3D | panel), no unwrap on entry. Bones

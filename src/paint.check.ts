@@ -1,7 +1,7 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, undo, bakeFill, maskDabUV, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
 import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
@@ -653,5 +653,15 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
   assert.equal(px[o], 0, 'painted opacity');
   assert.equal(px[o + 3], 255, 'the map itself is opaque');
   assert.equal((ts.color.image.data as Uint8ClampedArray)[o], 188, 'base colour untouched');
+}
+// mask painting takes the brush's scatter like paint: a dab scattered to its far reach lands off its centre
+{
+  const ms = setOf(new Float32Array(pos), 64), ml: PaintLayer = { ...newLayer(11), fill: { asset: SOLID } as Fill };
+  ml.mask = new Uint8Array(64 * 64);
+  const rnd = Math.random; Math.random = () => 0.999; // scatter angle ≈ 2π, full radius: pushed along +x
+  maskDabUV(ms, ml, 0.5, 0.5, 4, { radius: 1, flow: 1, hardness: 0.9, erase: false, values: {}, scatter: 1 });
+  Math.random = rnd;
+  assert.equal(ml.mask[32 * 64 + 32 - 4], 0, 'the scattered stamp left its centre');
+  assert.ok(ml.mask[32 * 64 + 34] > 0, 'and painted where it landed');
 }
 console.log('paint ok');

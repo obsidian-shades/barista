@@ -91,14 +91,15 @@ function bakeNormals(m: THREE.Mesh): Float32Array | undefined {
  *  output triangle, the polygon it belongs to (−1 or absent: written as triangles, e.g. Triangulate for baking). `normals`: the file's own
  *  normals per output corner (NaN where it had none), written as they are, as Blender's exporter writes its own. */
 /** FBX material slots an image can feed, as Blender's importer reads them (and its exporter writes them). */
-export type FbxSlot = 'DiffuseColor' | 'ReflectionFactor' | 'ShininessExponent' | 'NormalMap';
+export type FbxSlot = 'DiffuseColor' | 'ReflectionFactor' | 'ShininessExponent' | 'NormalMap' | 'EmissiveColor' | 'TransparentColor';
 /** `maps`: image file names (beside the FBX) linked into the part's material, so an importer wires the textures itself. */
 /** `bone`: per output triangle, the rig bone it follows (-1 none), when the model is rigged (Geppetto). */
 /** `pbr`: the glTF material's image file names (beside the export; the engine embeds them into the .glb). */
-export interface ExportPart { name: string; material: string; out: PartOut; uv: Float32Array; faces?: Int32Array; normals?: Float32Array; maps?: Partial<Record<FbxSlot, string>>; pbr?: GlbMaps; bone?: Int32Array }
+export interface ExportPart { name: string; material: string; out: PartOut; uv: Float32Array; faces?: Int32Array; normals?: Float32Array; maps?: Partial<Record<FbxSlot, string>>; pbr?: GlbMaps; bone?: Int32Array; /** The FBX's EmissiveFactor (1). */ emit?: number }
 /** glTF's metal / rough material: base colour, the ORM pack (R occlusion, G roughness, B metallic: glTF's own
- *  metallicRoughness and occlusion channels) and an OpenGL normal map. */
-export interface GlbMaps { color: string; orm?: string; normal?: string }
+ *  metallicRoughness and occlusion channels) and an OpenGL normal map; `emissive` the light map, `alpha` when the base
+ *  colour's alpha is the painted Opacity (cut out at 0.5, as the editor's alphaTest). */
+export interface GlbMaps { color: string; orm?: string; normal?: string; emissive?: string; emit?: number; alpha?: boolean; cut?: number }
 
 /** A part as an indexed mesh: positions welded (it imports as one connected mesh), UVs and normals indexed per corner.
  *  Normals are the file's own (`fileN`) where it had them, else smooth across edges flatter than `sharp` degrees and hard
@@ -264,7 +265,7 @@ export function toFbx(parts: ExportPart[], sharp: number, unit: number, bones: B
     if (mat === undefined) {
       mats.set(part.material, mat = next++);
       objects.push(['Material', [mat, name(part.material, 'Material'), ''], [['Version', [102]], ['ShadingModel', ['phong']], ['MultiLayer', [0]],
-        ['Properties70', [], [P('DiffuseColor', 'Color', '', 'A', D(0.8), D(0.8), D(0.8))]]]]);
+        ['Properties70', [], [P('DiffuseColor', 'Color', '', 'A', D(0.8), D(0.8), D(0.8)), ...(part.maps?.EmissiveColor ? [P('EmissiveFactor', 'Number', '', 'A', D(part.emit ?? 1))] : [])]]]]);
       for (const [slot, file] of Object.entries(part.maps ?? {})) {
         const tex = next++, vid = next++, label = `${part.material}_${slot}`;
         objects.push(['Video', [vid, name(label, 'Video'), 'Clip'], [['Type', ['Clip']], ['Properties70', [], [P('Path', 'KString', 'XRefUrl', '', file)]],
@@ -384,7 +385,11 @@ export function toGlb(parts: ExportPart[], sharp: number, unit: number, bones: B
     materials.push({ name: p.material, pbrMetallicRoughness: x
       ? { baseColorTexture: texture(x.color), ...(orm ? { metallicRoughnessTexture: orm } : { metallicFactor: 0, roughnessFactor: 0.5 }) }
       : { baseColorFactor: [0.8, 0.8, 0.8, 1], metallicFactor: 0, roughnessFactor: 0.5 },
-      ...(orm ? { occlusionTexture: orm } : {}), ...(x?.normal ? { normalTexture: texture(x.normal) } : {}) });
+      ...(orm ? { occlusionTexture: orm } : {}), ...(x?.normal ? { normalTexture: texture(x.normal) } : {}),
+      // glTF's factor stops at 1: a stronger emissive is KHR_materials_emissive_strength
+      ...(x?.emissive ? { emissiveTexture: texture(x.emissive), emissiveFactor: Array(3).fill(Math.min(1, x.emit ?? 1)),
+        ...((x.emit ?? 1) > 1 ? { extensions: { KHR_materials_emissive_strength: { emissiveStrength: x.emit } } } : {}) } : {}),
+      ...(x?.alpha ? { alphaMode: 'MASK', alphaCutoff: x.cut ?? 0.5 } : {}) });
     mats.set(p.material, i = materials.length - 1);
     return i;
   };
@@ -432,6 +437,7 @@ export function toGlb(parts: ExportPart[], sharp: number, unit: number, bones: B
   const skins = skinned ? [{ joints: bones.map((_, i) => joint0 + i), inverseBindMatrices: accessor(new Float32Array(rest.flatMap((r) => r.clone().invert().elements)), 'MAT4') }] : undefined;
   const json = { asset: { version: '2.0', generator: 'Barista' }, scene: 0, scenes: [{ nodes: roots }], nodes, meshes, materials, accessors, bufferViews: views,
     buffers: [{ byteLength: at }], ...(skins ? { skins } : {}),
+    ...(materials.some((x) => 'extensions' in x) ? { extensionsUsed: ['KHR_materials_emissive_strength'] } : {}),
     ...(images.length ? { images, textures, samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }] } : {}) };
   return glbBytes(json, chunks, at);
 }

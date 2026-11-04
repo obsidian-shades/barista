@@ -24,24 +24,32 @@ assert.deepEqual(obj(new Float32Array([0, 0, -1, 0, 0, -1, 0, 0, -1])), ['vn 0 0
 
 // glTF: two parts in cm (unit 1), one painted (its maps by name), one bare; a bone holding the first
 const glb = toGlb([
-  { name: 'a', material: 'A', out, uv: new Float32Array(out.uvs), pbr: { color: 'x-BaseColor.png', orm: 'x-ORM.png', normal: 'x-Normal.png' }, bone: Int32Array.from([0]) },
+  { name: 'a', material: 'A', out, uv: new Float32Array(out.uvs), pbr: { color: 'x-BaseColor.png', orm: 'x-ORM.png', normal: 'x-Normal.png', emissive: 'x-Emissive.png', emit: 4, alpha: true, cut: 0.3 }, bone: Int32Array.from([0]) },
   { name: 'b', material: 'B', out: { ...out, positions: [0, 0, 100, 100, 0, 100, 0, 100, 100] }, uv: new Float32Array(out.uvs), bone: Int32Array.from([-1]) },
 ], 30, 1, [{ name: 'root', head: [0, 0, 0], tail: [0, 100, 0], parent: -1, roll: 0, connected: false, limit: null, move: null, constraints: [] }] as never);
 const dv = new DataView(glb.buffer);
 assert.equal(dv.getUint32(0, true), 0x46546c67);
 assert.equal(dv.getUint32(8, true), glb.length);
 const json = JSON.parse(new TextDecoder().decode(glb.subarray(20, 20 + dv.getUint32(12, true))));
-assert.deepEqual(json.images.map((i: { uri: string }) => i.uri).sort(), ['x-BaseColor.png', 'x-Normal.png', 'x-ORM.png']);
+assert.deepEqual(json.images.map((i: { uri: string }) => i.uri).sort(), ['x-BaseColor.png', 'x-Emissive.png', 'x-Normal.png', 'x-ORM.png']);
 const uriOf = (t: { index: number }) => json.images[json.textures[t.index].source].uri;
 const matA = json.materials[0];
 assert.equal(uriOf(matA.pbrMetallicRoughness.metallicRoughnessTexture), 'x-ORM.png', 'ORM is the metal / rough map');
 assert.equal(uriOf(matA.pbrMetallicRoughness.baseColorTexture), 'x-BaseColor.png');
 assert.equal(uriOf(matA.normalTexture), 'x-Normal.png');
 assert.equal(matA.occlusionTexture.index, matA.pbrMetallicRoughness.metallicRoughnessTexture.index, 'and its R the occlusion');
+assert.equal(uriOf(matA.emissiveTexture), 'x-Emissive.png');
+assert.deepEqual(matA.emissiveFactor, [1, 1, 1]);
+assert.equal(matA.extensions.KHR_materials_emissive_strength.emissiveStrength, 4, 'past 1, the strength extension');
+assert.deepEqual(json.extensionsUsed, ['KHR_materials_emissive_strength']);
+assert.equal(matA.alphaCutoff, 0.3, 'the set cut-out threshold');
+assert.equal(matA.alphaMode, 'MASK', 'a painted Opacity cuts out through the base colour alpha');
+assert.equal(json.materials[1].alphaMode, undefined);
 assert.deepEqual(json.materials[1].pbrMetallicRoughness.baseColorFactor, [0.8, 0.8, 0.8, 1], 'a bare part gets a plain material');
 // three reads it back (the images left out: Node has no image decoder, and the engine embeds them)
 delete json.images; delete json.textures; delete json.samplers;
-for (const m of json.materials) { delete m.pbrMetallicRoughness.baseColorTexture; delete m.pbrMetallicRoughness.metallicRoughnessTexture; delete m.occlusionTexture; delete m.normalTexture; }
+for (const m of json.materials) { delete m.pbrMetallicRoughness.baseColorTexture; delete m.pbrMetallicRoughness.metallicRoughnessTexture; delete m.occlusionTexture; delete m.normalTexture; delete m.emissiveTexture; delete m.extensions; }
+delete json.extensionsUsed;
 const text = new TextEncoder().encode(JSON.stringify(json)), jl = Math.ceil(text.length / 4) * 4, bin = glb.subarray(20 + dv.getUint32(12, true));
 const bare = new Uint8Array(20 + jl + bin.length), bv = new DataView(bare.buffer);
 bare.set(glb.subarray(0, 12)); bv.setUint32(8, bare.length, true); bv.setUint32(12, jl, true); bv.setUint32(16, 0x4e4f534a, true);

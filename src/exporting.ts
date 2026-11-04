@@ -51,7 +51,7 @@ export const EXPORT_TARGETS: TargetInfo[] = [
   {
     id: 'gltf', label: 'glTF (.glb)', target: 'Godot · three.js · web · UE5 · Unity glTFast',
     summary: 'One .glb: mesh, material and maps inside',
-    detail: 'One .glb holding the mesh, its metal / rough material and its maps: base colour, ORM (glTF reads it as packed here: R occlusion, G roughness, B metallic) and the OpenGL normal. It arrives fully textured, as one file, with no PNGs beside it. Triangles only: glTF has no quads and no height map.',
+    detail: 'One .glb holding the mesh, its metal / rough material and its maps: base colour, ORM (glTF reads it as packed here: R occlusion, G roughness, B metallic) and the OpenGL normal, plus Emissive and a cut-out from a painted Opacity when the set has them. It arrives fully textured, as one file, with no PNGs beside it. Triangles only: glTF has no quads and no height map.',
     normal: 'OpenGL (+Y up)', maps: [],
   },
   {
