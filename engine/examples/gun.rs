@@ -46,6 +46,7 @@ fn main() {
         one_atlas: std::env::var("ONE_ATLAS").is_ok(),
         join: std::env::var("JOIN").map_or(true, |v| v != "0"),
         atlas: std::env::var("ATLAS").ok().and_then(|v| v.parse().ok()).unwrap_or(0.),
+        unseen: std::env::var("UNSEEN").ok().and_then(|v| v.parse().ok()).unwrap_or(0.5),
         ..Default::default()
     }).unwrap();
     if let Ok(path) = std::env::var("OBJ") {
@@ -95,6 +96,7 @@ fn main() {
         }
         let part_area: f64 = a3.iter().sum();
         let dens: Vec<f64> = (0..ids.len()).filter(|&i| a3[i] >= 0.002 * part_area).map(|i| (uva[i] / a3[i]).sqrt()).collect();
+        // (`texel` below: the biggest island scale × √area — the side of the square the seen surface gets per unit size)
         // small nets (under 1% of the part's surface): how many, and how much of the square their boxes take
         let small: Vec<usize> = (0..ids.len()).filter(|&i| a3[i] < 0.01 * part_area).collect();
         let small_box: f32 = small.iter().map(|&i| { let b = boxes[i]; (b[2] - b[0]).max(0.) * (b[3] - b[1]).max(0.) }).sum();
@@ -170,10 +172,10 @@ fn main() {
                 }
             }
         }
-        println!("{}: {:5} tris  {:3} islands  stretch {:5.2}%  hot {:5.2}%  eff {:4.1}%  box {:4.1}%  dens {:5.2}x  open {:4.1}%  mid {:4.1}%  turn {:4.1}%  max {:5.2}  small {:3} ({:4.1}% sq)", parts[k].name, p.island.len(), ids.len(), se / sa.max(1e-30) * 100.,
+        println!("{}: {:5} tris  {:3} islands  stretch {:5.2}%  hot {:5.2}%  eff {:4.1}%  box {:4.1}%  dens {:5.2}x  open {:4.1}%  mid {:4.1}%  turn {:4.1}%  max {:5.2}  small {:3} ({:4.1}% sq)  texel {:.3}", parts[k].name, p.island.len(), ids.len(), se / sa.max(1e-30) * 100.,
             hot / sa.max(1e-30) * 100., barista::pack::efficiency(&p.uvs) * 100., barista::pack::efficiency(&p.uvs) / boxed.max(1e-9) as f64 * 100.,
             if dlo > 0. { dhi / dlo } else { 0. }, if seam > 0. { open / seam * 100. } else { 0. }, if seam > 0. { open_mid / seam * 100. } else { 0. }, if seam > 0. { turned / seam * 100. } else { 0. },
-            p.stretch.iter().fold(0f32, |a, &b| a.max(b)), small.len(), small_box * 100.);
+            p.stretch.iter().fold(0f32, |a, &b| a.max(b)), small.len(), small_box * 100., dhi * part_area.sqrt());
     }
     let s = &out.stats;
     println!("TOTAL {} islands, {} tris, flips {}, stretch {:.2}% (max {:.2}), good {:.1}%, overlap {:.3}%, eff {:.1}%, {:.0} ms",

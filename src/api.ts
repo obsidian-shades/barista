@@ -1,7 +1,7 @@
 // The Rust engine's HTTP API (engine/src/main.rs), or its Tauri commands (src-tauri/src/main.rs) in the desktop app.
 // Field names mirror engine/src/lib.rs: change both together.
 import { invoke, isTauri } from '@tauri-apps/api/core';
-export interface Params { sharp: number; tol: number; seam_weight: number; join: boolean; atlas: number; one_atlas: boolean }
+export interface Params { sharp: number; tol: number; seam_weight: number; join: boolean; atlas: number; one_atlas: boolean; unseen: number }
 /** The seams themselves (engine/src/judge.rs), measured on the cuts before nets are joined. Scale-free: `length` is
  *  Σ seam length / √(Σ area); the others are shares of that length. */
 export interface Seams {

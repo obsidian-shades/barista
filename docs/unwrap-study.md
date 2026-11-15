@@ -354,3 +354,47 @@ What they are (seen with `JOIN=0`): hidden rim strips one triangle wide that lea
 outline they run round, some of them closed loops. They are charts in their own right before `join` sees them, so
 the place to deal with them is `region` — a hidden rim that thin should go to the face it borders when the charts
 are made, not be repaired afterwards.
+
+## 11. Hidden surface, mesh cleaning, and where the time goes (2026-11-15)
+
+**Hidden surface gets fewer texels (shipped, default on).** `Params.unseen` (the Dock's "Hidden surface", default
+50%): a net of which 90% or more is surface nothing outside the model can see packs at that share of the side, so a
+quarter of the area. A mirrored net and its twin are sized alike. What it buys is texels on the surface that is
+seen, measured as the biggest island scale x sqrt(area) (`texel` in the gun benchmark):
+
+| gun part | texel, 100% | texel, 50% | gain a side |
+|---|---:|---:|---:|
+| part4 (slide) | 0.717 | 0.872 | +22% |
+| part0 (frame) | 0.707 | 0.749 | +6% |
+| part3 | 0.757 | 0.768 | +1.5% |
+| the other seven | | | none: no net is wholly unseen |
+
+25% gives nothing more than 50% (the pack is the limit by then). "Fill" falls slightly by its own definition, since
+it counts UV area and the hidden nets now take less. Only whole nets are dimmed, so a hidden rim hung on a seen face
+keeps full size; `atlas` > 0 frees more of them.
+
+**Mesh cleaning, studied, not built.** Hard Ops' Clean Mesh (read from the installed add-on) is four stock Blender
+operators in a row: Merge by Distance 0.001, Limited Dissolve 0.5 degrees, Degenerate Dissolve, and optionally Delete
+Interior Faces (Blender's own, which only finds faces whose edges each carry more than two faces, not a part inside
+another). Clean Edges dissolves a vertex with two edges meeting past 179 degrees; Clean Border the same on a
+selection's outline. Poly Doc has all but the interior-face step (`weld`, Limited Dissolve as a regroup, Clean
+Vertices, `degen`, `clean`). The useful gap is "surface nothing can see" — which the engine now knows — but deleting
+it is wrong for a model that moves (a slide, a magazine). Giving it fewer texels, above, takes the atlas gain
+without the risk. A Poly Doc view of unseen surface is still worth having as a look-and-select tool.
+
+**Where the time goes** (stage timers, not kept in the code):
+
+| mesh | total | where |
+|---|---:|---|
+| SunglassesKhronos, 13k triangles | 4.0 s | packing 3.7 s; solving 0.3 s |
+| ToyCar, 109k | 17 s | flattening one 17.6k-triangle part 13.4 s; the 88.8k part: flattening 7.8 s, joining 5.2 s; packing 2 s |
+| PotOfCoals, 18k | 2.0 s | flattening the 12.9k part 1.6 s |
+
+Two different problems. *Packing* is slow on long thin islands laid diagonally: their masks are nearly the whole
+grid, and `Atlas::find` tries every position (the `ponytail:` note there). *Flattening* is slow on big smooth charts:
+the envelope Cholesky grows with the chart's width squared, and a chart that won't flatten is solved again at each
+cut and split. Neither has a small safe fix; each is a session with a profiler.
+
+**Not done this round:** the 40 dead-end seams, the 0.28% of seam length inside polygons, part9's threads (traced
+again: its strip is filled in 109 triangles of 112, yet the threads still draw — they are something not yet
+identified).

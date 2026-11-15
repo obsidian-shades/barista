@@ -26,7 +26,7 @@ const mat: MaterialAsset = {
   library: 'import', maps: { basecolor: `data:image/png;base64,${png.toString('base64')}` },
 };
 const bare = {
-  source: 'tri.fbx', unit: 100, params: { sharp: 45, tol: 0.08, seam_weight: 0.1, join: true, atlas: 0, one_atlas: false }, textureResolution: 256, workspace: 'paint',
+  source: 'tri.fbx', unit: 100, params: { sharp: 45, tol: 0.08, seam_weight: 0.1, join: true, atlas: 0, one_atlas: false, unseen: 0.5 }, textureResolution: 256, workspace: 'paint',
   activePart: 0, scene: { hdriUrl: 'blob:x' }, paint: {}, paintChannel: 'material', paintAO: true,
   parts: [{ name: 'Tri', soup, seams: [0, 0, 0, 1, 0, 0], marked: [], solved: [], visible: true, textured: true, poly: new Int32Array([0]) }],
   uvs: [uv], result: { stats: { islands: 1 }, parts: [{ positions: [...soup], uvs: [...uv], stretch: [0], island: [0], source: [0] }] }, pins: { 0: { of: [], corners: new Set([2]) } },

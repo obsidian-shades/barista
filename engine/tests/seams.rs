@@ -67,18 +67,43 @@ fn a_seam_never_lands_inside_a_polygon() {
         assert_eq!(out.stats.seams.inside, 0., "{name}: a seam runs inside a polygon");
     }
 }
-#[test]
-fn a_covered_face_is_out_of_sight() {
-    // a cube on its own: every seam of its cross is in plain sight
+/// A cube with a wide slab lying on its top face: that face is covered by another part.
+fn covered() -> [PartIn; 2] {
     let cube = shapes::get("cube").unwrap();
-    let alone = unwrap_soup(&cube, Params::default()).unwrap().stats.seams;
-    assert!(alone.exposed > 0.99, "a lone cube's seams are all in sight, got {:.2}", alone.exposed);
-    // the same cube with a wide slab lying on its top face: the seams round that face are covered by another part
     let top = cube.chunks(3).map(|p| p[1]).fold(f32::MIN, f32::max);
     let slab: Vec<f32> = cube.chunks(3).flat_map(|p| [p[0] * 3., p[1] * 0.2, p[2] * 3.]).collect();
     let low = slab.chunks(3).map(|p| p[1]).fold(f32::MAX, f32::min);
     let slab: Vec<f32> = slab.chunks(3).flat_map(|p| [p[0], p[1] - low + top, p[2]]).collect();
-    let parts = [PartIn { name: "cube".into(), positions: cube, ..Default::default() }, PartIn { name: "slab".into(), positions: slab, ..Default::default() }];
-    let both = unwrap(&parts, Params::default()).unwrap().stats.seams;
+    [PartIn { name: "cube".into(), positions: cube, ..Default::default() }, PartIn { name: "slab".into(), positions: slab, ..Default::default() }]
+}
+
+#[test]
+fn a_covered_face_is_out_of_sight() {
+    // a cube on its own: every seam of its cross is in plain sight
+    let alone = unwrap_soup(&shapes::get("cube").unwrap(), Params::default()).unwrap().stats.seams;
+    assert!(alone.exposed > 0.99, "a lone cube's seams are all in sight, got {:.2}", alone.exposed);
+    // under the slab, the seams round the top face are covered by another part
+    let both = unwrap(&covered(), Params::default()).unwrap().stats.seams;
     assert!(both.exposed < 0.9, "the covered face's seams should be out of sight, exposed {:.2}", both.exposed);
+}
+
+#[test]
+fn unseen_surface_gets_fewer_texels() {
+    // the cube's faces apart (no nets): the one under the slab packs at half the side of the other five, a quarter
+    // of their area, and at `unseen` = 1 the same as them
+    let areas = |unseen: f64| {
+        let out = unwrap(&covered(), Params { join: false, unseen, ..Params::default() }).unwrap();
+        let p = &out.parts[0];
+        let mut by: std::collections::BTreeMap<u32, f64> = Default::default();
+        for (t, uv) in p.uvs.chunks(6).enumerate() {
+            *by.entry(p.island[t]).or_default() += ((uv[2] - uv[0]) * (uv[5] - uv[1]) - (uv[4] - uv[0]) * (uv[3] - uv[1])).abs() as f64 / 2.;
+        }
+        let mut a: Vec<f64> = by.into_values().collect();
+        a.sort_by(f64::total_cmp);
+        a
+    };
+    let (even, dim) = (areas(1.), areas(0.5));
+    assert_eq!((even.len(), dim.len()), (6, 6));
+    assert!(even[0] > 0.95 * even[5], "at 1 every face is the same size: {even:?}");
+    assert!((dim[0] / dim[5] - 0.25).abs() < 0.02 && dim[1] > 0.95 * dim[5], "one face at a quarter of the area: {dim:?}");
 }

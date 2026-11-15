@@ -36,6 +36,8 @@ function UnwrapSettings() {
         <input type="checkbox" disabled={busy} checked={params.join} onChange={(e) => setParams({ join: e.target.checked })} />Join into nets</label>
       <label title="How far the atlas may break a net up again. A net saves seams but spends its own bounding box; one that fills under half of it (a band folding back across itself) wastes more texture than the seam is worth. 0 keeps every net, 1 breaks every net that packs better apart.">Atlas over nets
         <span><Field disabled={busy} min={0} max={1} step={0.1} value={params.atlas} aria-label="Atlas over nets" onCommit={(v) => setParams({ atlas: Math.min(1, Math.max(0, v)) })} /></span></label>
+      <label title="Texture size of surface nothing can see (inside a well, a face pressed against another part), against the rest. 100% gives it the same as everything else; 50% gives it half a side, and the visible surface gets the room.">Hidden surface
+        <span><Field disabled={busy} min={5} max={100} step={10} value={Math.round((params.unseen ?? 0.5) * 100)} aria-label="Hidden surface texture size" onCommit={(v) => setParams({ unseen: Math.min(1, Math.max(0.05, v / 100)) })} />%</span></label>
       <label className="toggle" title="Pack every part into one shared UV square. Off: each part gets its own square.">
         <input type="checkbox" disabled={busy} checked={params.one_atlas} onChange={(e) => setParams({ one_atlas: e.target.checked })} />One atlas</label>
       <label className="toggle" title="After a Cut, Stitch or Unwrap Selection: turn the islands it made so their straight edges run along U or V.">

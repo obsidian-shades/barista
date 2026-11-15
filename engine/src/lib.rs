@@ -79,10 +79,14 @@ pub struct Params {
     pub atlas: f64,
     /// Pack every part into one shared atlas; otherwise each part gets its own 0..1 square.
     pub one_atlas: bool,
+    /// Texels a side that surface nothing can see gets, against the rest (`Mesh::seen`: inside a well, a face pressed
+    /// against another part). 1 = the same as everything else; 0.5 = half a side, a quarter of the area, which the
+    /// seen surface then has for itself. A net is dimmed whole, and only when nearly all of it is unseen.
+    pub unseen: f64,
 }
 
 impl Default for Params {
-    fn default() -> Self { Params { sharp: 45., tol: 0.08, seam_weight: 0.1, join: true, atlas: 0., one_atlas: false } }
+    fn default() -> Self { Params { sharp: 45., tol: 0.08, seam_weight: 0.1, join: true, atlas: 0., one_atlas: false, unseen: 0.5 } }
 }
 
 #[derive(Deserialize, Default)]
@@ -148,10 +152,31 @@ pub struct Output {
 
 /// Pack whole nets, in real units, so every part gets the same texel density: all into one square, or each part's
 /// into its own; a mirrored net packs with its image beside it.
-fn uv_set(m: &mesh::Mesh, isl: &[chart::Island], ms: &[usize]) -> pack::UvSet {
+/// Least share of a net's area that nothing can see for the net to be dimmed (`Params::unseen`).
+const DIM: f64 = 0.9;
+
+/// The size a net packs at: `unseen` when nearly all of it is out of sight, else 1.
+fn dim(m: &mesh::Mesh, isl: &[chart::Island], ms: &[usize], unseen: f64) -> f64 {
+    let Some(seen) = m.seen.get() else { return 1. };
+    let (mut dark, mut all) = (0., 0.);
+    for &t in ms.iter().flat_map(|&i| &isl[i].l.tris) {
+        all += m.a[t as usize];
+        if !seen[t as usize] { dark += m.a[t as usize]; }
+    }
+    if all > 0. && dark >= DIM * all { unseen.clamp(0.05, 1.) } else { 1. }
+}
+
+/// `dim` for every net, a mirrored net and its image alike (dimmed only if both are).
+fn dims(meshes: &[mesh::Mesh], isl: &[chart::Island], members: &[Vec<usize>], twins: &[(usize, usize)], unseen: f64) -> Vec<f64> {
+    let mut k: Vec<f64> = members.iter().map(|ms| ms.first().map_or(1., |&i| dim(&meshes[isl[i].part], isl, ms, unseen))).collect();
+    for &(a, b) in twins { let both = k[a].max(k[b]); (k[a], k[b]) = (both, both); }
+    k
+}
+
+fn uv_set(m: &mesh::Mesh, isl: &[chart::Island], ms: &[usize], k: f64) -> pack::UvSet {
     let mut set = pack::UvSet { u: vec![], v: vec![], outline: vec![], tris: vec![], along: None, xyz: vec![] };
     for &i in ms {
-        let (s, r) = (&isl[i], m.radius);
+        let (s, r) = (&isl[i], m.radius * k);
         let off = set.u.len();
         // the net's biggest book sets its turn: spine along an axis, pages either side, as in a mockup
         if let (None, Some([a, b])) = (set.along, s.spine) {
@@ -169,11 +194,14 @@ fn uv_set(m: &mesh::Mesh, isl: &[chart::Island], ms: &[usize]) -> pack::UvSet {
 
 /// How much of its square a part's islands fill when packed on their own, a mirrored net with its image beside it
 /// (`twins`, as the real pack lays them): what that part's atlas will be worth.
-fn fill(m: &mesh::Mesh, isl: &[chart::Island], nets: &[usize], twins: &[(usize, usize)], any: bool) -> f64 {
+fn fill(m: &mesh::Mesh, isl: &[chart::Island], nets: &[usize], twins: &[(usize, usize)], p: &Params) -> f64 {
     let n = nets.iter().max().map_or(0, |x| x + 1);
     let mut members = vec![Vec::new(); n];
     for (i, &g) in nets.iter().enumerate() { members[g].push(i); }
-    let mut slots: Vec<Option<pack::UvSet>> = members.iter().map(|ms| Some(uv_set(m, isl, ms))).collect();
+    // sized as the real pack sizes them (`dims`; the islands' part isn't set yet, so `m` is given)
+    let mut k: Vec<f64> = members.iter().map(|ms| dim(m, isl, ms, p.unseen)).collect();
+    for &(a, b) in twins { let both = k[a].max(k[b]); (k[a], k[b]) = (both, both); }
+    let mut slots: Vec<Option<pack::UvSet>> = members.iter().zip(&k).map(|(ms, &k)| Some(uv_set(m, isl, ms, k))).collect();
     let gap = pack::gap(slots.iter().flatten());
     let twin: mesh::Map<usize, usize> = twins.iter().copied().collect();
     let image: mesh::Set<usize> = twins.iter().map(|t| t.1).collect();
@@ -181,7 +209,7 @@ fn fill(m: &mesh::Mesh, isl: &[chart::Island], nets: &[usize], twins: &[(usize, 
         let s = slots[g].take().unwrap();
         match twin.get(&g) { Some(&h) => pack::twin(s, slots[h].take().unwrap(), gap), None => s }
     }).collect();
-    pack::pack_in(&mut sets, true, any, 8);
+    pack::pack_in(&mut sets, true, p.atlas >= ANY_TURN, 8);
     sets.iter().map(pack::area).sum()
 }
 
@@ -262,12 +290,12 @@ fn loosen(isl: &[chart::Island], nets: &[usize], atlas: f64) -> Vec<usize> {
 
 /// The nets as joined, or one of the looser assignments in `others`: pack each and keep whichever fills its square
 /// best (the nets have to be beaten by `NETS_PAY`). All run over the same islands.
-fn pick_nets(m: &mesh::Mesh, isl: &[chart::Island], nets: Vec<usize>, others: Vec<Vec<usize>>, any: bool) -> Vec<usize> {
+fn pick_nets(m: &mesh::Mesh, isl: &[chart::Island], nets: Vec<usize>, others: Vec<Vec<usize>>, p: &Params) -> Vec<usize> {
     let others: Vec<Vec<usize>> = others.into_iter().filter(|o| *o != nets).collect();
     if others.is_empty() { return nets; } // nothing broke up: no need to pack it twice
-    let mut best = (fill(m, isl, &nets, &[], any) * NETS_PAY, nets);
+    let mut best = (fill(m, isl, &nets, &[], p) * NETS_PAY, nets);
     for o in others {
-        let f = fill(m, isl, &o, &[], any);
+        let f = fill(m, isl, &o, &[], p);
         if f > best.0 { best = (f, o); }
     }
     best.1
@@ -276,11 +304,11 @@ fn pick_nets(m: &mesh::Mesh, isl: &[chart::Island], nets: Vec<usize>, others: Ve
 /// The same choice where the two ways solve the part differently (a mirrored part: nets and loose halves are two
 /// runs). `loose` is only called when the nets leave something on the table.
 fn arbitrate(m: &mesh::Mesh, nets: (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>),
-             loose: impl FnOnce() -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>), any: bool) -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>) {
-    let a = fill(m, &nets.0, &nets.1, &nets.2, any);
+             loose: impl FnOnce() -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>), p: &Params) -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>) {
+    let a = fill(m, &nets.0, &nets.1, &nets.2, p);
     if a >= 0.5 { return nets; }
     let alt = loose();
-    let b = fill(m, &alt.0, &alt.1, &alt.2, any);
+    let b = fill(m, &alt.0, &alt.1, &alt.2, p);
     if b > a * NETS_PAY { alt } else { nets }
 }
 
@@ -370,7 +398,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
                 let (v, nets, twins) = if p.join && p.atlas > 0. {
                     let mut loose = p;
                     loose.join = false;
-                    arbitrate(m, joined, || symmetry::unwrap(m, &s, &seams, &loose), p.atlas >= ANY_TURN)
+                    arbitrate(m, joined, || symmetry::unwrap(m, &s, &seams, &loose), &p)
                 } else { joined };
                 // the halves' cuts are the part's cuts; the size change doesn't move them
                 let j = judge::measure(m, &v);
@@ -385,7 +413,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
                     // cut at the hinges that pay; at full `atlas` every island on its own is tried as well
                     let mut looser = vec![loosen(&v, &nets, p.atlas)];
                     if p.atlas >= 1. { looser.push((0..v.len()).collect()); }
-                    let nets = if p.atlas > 0. { pick_nets(m, &v, nets, looser, p.atlas >= ANY_TURN) } else { nets };
+                    let nets = if p.atlas > 0. { pick_nets(m, &v, nets, looser, &p) } else { nets };
                     (v, nets, vec![], j)
                 }
             }
@@ -419,7 +447,8 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
     let atlases: Vec<Vec<usize>> = if p.one_atlas { vec![(0..count).filter(|g| !image.contains_key(g)).collect()] } else {
         (0..meshes.len()).map(|k| (0..count).filter(|&g| isl[members[g][0]].part == k && !image.contains_key(&g)).collect()).collect()
     };
-    let sets: Vec<pack::UvSet> = members.iter().map(|ms| uv_set(&meshes[isl[ms[0]].part], &isl, ms)).collect();
+    let k = dims(&meshes, &isl, &members, &twins, p.unseen);
+    let sets: Vec<pack::UvSet> = members.iter().zip(&k).map(|(ms, &k)| uv_set(&meshes[isl[ms[0]].part], &isl, ms, k)).collect();
     let mut slots: Vec<Option<pack::UvSet>> = sets.into_iter().map(Some).collect();
     let mut uv: Vec<(Vec<f64>, Vec<f64>)> = vec![Default::default(); count];
     for a in &atlases {
