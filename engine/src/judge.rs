@@ -44,6 +44,9 @@ pub struct Seams {
     pub exposed: f64,
     /// Share of the seam length in sight on smooth surface: the seams that show (0 = none).
     pub bare: f64,
+    /// The seams that show in the finished layout, as length / √area: after `join` has closed the ones its nets run
+    /// across (those above are measured before it), what is still cut, in sight and on smooth surface (`lib::shown`).
+    pub shown: f64,
     /// Dead-end runs shorter than `SPUR` √area: they open nothing.
     pub spurs: usize,
     /// Their length, over √area.
@@ -87,6 +90,7 @@ impl Raw {
             hidden: per(self.hidden),
             exposed: per(self.exposed),
             bare: per(self.bare),
+            shown: 0.,
             spurs: self.spurs,
             spur_length: if unit > 0. { self.spur / unit } else { 0. },
             steps: per(self.step),

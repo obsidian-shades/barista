@@ -12,6 +12,8 @@ export interface Seams {
   exposed: number;
   /** Share in sight on smooth surface (no hard edge to hide along): the seams that show. */
   bare: number;
+  /** The seams that show in the finished layout (after nets are joined), as length / √area. */
+  shown: number;
   /** Dead-end runs shorter than 6% of √area: they open nothing. */
   spurs: number;
   spur_length: number;

@@ -11,7 +11,7 @@
 //! with its copy of one unbroken stretch of that border (the straightest long one that works; gluing every stretch
 //! could close a tube) pinned onto the parent's, so it opens out on the far side of that spine. A flank, the strip
 //! along its top and the other flank come out as one book-like net (the flanks "butterflied").
-use crate::chart::{book, Island};
+use crate::chart::{book, book_part, Island};
 use crate::mesh::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -53,7 +53,7 @@ pub fn join(m: &Mesh, isl: &mut Vec<Island>, tol: f64) -> Vec<usize> {
     for _ in 0..STITCHES {
         match join_once(m, isl, Some((tol, &mut tried))) {
             Ok(net) => return net,
-            Err(merges) => {
+            Err((merges, left)) => {
                 // each parent and child turns up once a pass: apply them all, then drop the children
                 let mut gone = Set::default();
                 for (i, j, both) in merges {
@@ -62,6 +62,8 @@ pub fn join(m: &Mesh, isl: &mut Vec<Island>, tol: f64) -> Vec<usize> {
                 }
                 let mut k = 0;
                 isl.retain(|_| { k += 1; !gone.contains(&(k - 1)) });
+                // what a partial fill left of its orphan: islands again, to be looked at next pass
+                isl.extend(left);
             }
         }
     }
@@ -70,12 +72,13 @@ pub fn join(m: &Mesh, isl: &mut Vec<Island>, tol: f64) -> Vec<usize> {
 
 /// One joining pass. With `redo` (the stretch tolerance and the pairs already tried), collects the rejected joins
 /// that a book or a fill fixes, at most one per island: Err(parent, child, the two as one island) for each. A book
-/// changes the net's shape, so the pass stops at the first.
+/// changes the net's shape, so the pass stops at the first. With them, what partial fills left of their orphans
+/// (`chart::book_part`): islands to add.
 #[allow(clippy::type_complexity)]
-fn join_once(m: &Mesh, isl: &mut [Island], mut redo: Option<(f64, &mut Set<[(u32, usize); 2]>)>) -> Result<Vec<usize>, Vec<(usize, usize, Island)>> {
+fn join_once(m: &Mesh, isl: &mut [Island], mut redo: Option<(f64, &mut Set<[(u32, usize); 2]>)>) -> Result<Vec<usize>, (Vec<(usize, usize, Island)>, Vec<Island>)> {
     let n = isl.len();
     if n < 2 { return Ok(vec![0; n]); }
-    let (mut merges, mut busy): (Vec<(usize, usize, Island)>, Set<usize>) = (Vec::new(), Set::default());
+    let (mut merges, mut busy, mut left): (Vec<(usize, usize, Island)>, Set<usize>, Vec<Island>) = (Vec::new(), Set::default(), Vec::new());
     let mut owner = vec![usize::MAX; m.f.len()];
     for (i, s) in isl.iter().enumerate() { for &t in &s.l.tris { owner[t as usize] = i; } }
 
@@ -160,12 +163,16 @@ fn join_once(m: &Mesh, isl: &mut [Island], mut redo: Option<(f64, &mut Set<[(u32
             let idle = (hidden || 2. * a / p < THIN * part_area.sqrt()) && shared(i) > 0.;
             if busy.contains(&i) || (shared(i) < ENCLOSED * p && !sliver && !idle) || !tried.insert([(u32::MAX - 1, 0), key(&isl[j])]) { continue; }
             let glue: Vec<(u32, u32)> = glued[&(i, j)].iter().flat_map(|h| [(h.la, h.ja), (h.lb, h.jb)]).collect();
-            if let Some(both) = book(m, &isl[i], &isl[j], &glue, *stretch, false) {
+            // whole, or as much of it as fits: the rest of the orphan stays out as islands of its own
+            let fill = book(m, &isl[i], &isl[j], &glue, *stretch, false).map(|both| (both, Vec::new()))
+                .or_else(|| book_part(m, &isl[i], &isl[j], &glue, *stretch));
+            if let Some((both, rest)) = fill {
                 busy.extend([i, j]);
                 merges.push((i, j, both));
+                left.extend(rest);
             }
         }
-        if !merges.is_empty() { return Err(merges); }
+        if !merges.is_empty() { return Err((merges, left)); }
     }
     let (mut net, mut nets) = (vec![usize::MAX; n], 0);
     for &root in &order {
@@ -226,7 +233,7 @@ fn join_once(m: &Mesh, isl: &mut [Island], mut redo: Option<(f64, &mut Set<[(u32
                             let bpts: Vec<(f64, f64)> = outline(&both, None).iter().map(|s| (s[0], s[1])).collect();
                             if uv_area(&both) / min_box(&bpts) < MIN_FILL { continue; }
                             merges.push((i, j, both));
-                            return Err(merges);
+                            return Err((merges, left));
                         }
                     }
                 }
@@ -274,7 +281,7 @@ fn join_once(m: &Mesh, isl: &mut [Island], mut redo: Option<(f64, &mut Set<[(u32
             push(&mut heap, &net, j, depth + 1);
         }
     }
-    if merges.is_empty() { Ok(net) } else { Err(merges) }
+    if merges.is_empty() { Ok(net) } else { Err((merges, left)) }
 }
 
 /// Spines to open a book along: the longest straight part of each unbroken stretch of shared edges, longest

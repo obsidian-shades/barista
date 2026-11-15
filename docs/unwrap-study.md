@@ -292,3 +292,65 @@ discretionary cuts (cone tips, hole seams, splits), which is why the gain is a f
   back, or a crease. That needs a view prior (where the model is looked at from), which is the user's to give — a
   "front" per model — not something to guess.
 - **Symmetry as a term in the measure**, so `judge` stops preferring layouts like failure 2.
+
+## 9. Joining by sight, and the crumbs (2026-11-15)
+
+**New measure, kept.** `Stats.seams.shown` (`lib::shown`): the seams that show in the *finished* layout — mesh edges
+whose two sides lie apart in UV after nets are joined and packed, by their length where they are in sight and on
+smooth surface, over √area in real units. The other seam numbers are taken before `join` and with every part scaled
+to the same size, so this is the one to quote. Gun: 6.83 with nets off, 6.16 with them (nets close 10% of it).
+
+**Tried, not kept: ranking net joins by the visible seam they close.** `shown` stayed at 6.16. The joins that close
+smooth seams are already taken first (flattest first), and most smooth visible seams are between charts that were cut
+*because* they would not flatten together, so no rigid hinge can close them.
+
+**Crumbs: traced, not fixed.** `cargo run --release --example crumbs -- ../testdata/gun.soup 3 9` lists them. On
+part3, 28 of 43 islands are crumbs: about 20 of 1–10 triangles (nearly all on hidden surface, each its own net) and
+a few long hidden strips one triangle wide (part9: 112 triangles, 0.57% of the area, width 0.4% of √area). They cost
+little atlas; they cost tidiness and island count.
+
+Why they stay: `join` does try to fill each back into its neighbour (`chart::book` as a fill). On part3 that fails
+93 times at the same point — pinned along the border it shares, the piece does not fit as it lies (it crosses the
+parent's outline, or one triangle flips), and `refill`, which reopens the notch round it, fails too. The long strip on
+part9 misses by one flipped triangle in 112.
+
+The fix that follows from that, for a session of its own: **a partial fill**. Where a pinned piece fails on a few
+triangles, fill the part that fits and leave only the failing triangles behind, instead of refusing the whole piece.
+It needs `book` to hand back leftovers, in the most delicate code of the engine. Not done: splitting a failed orphan
+in two and retrying is simpler but can leave eight crumbs where there was one.
+
+## 10. Partial fill (2026-11-15)
+
+The fix §9 named, done: `chart::book_part`. When an orphan of 8 triangles or more fails to fill into its neighbour,
+it is pinned along their shared border as before and grown from that border over the triangles that lie clean (not
+flipped, clear of the parent's outline, not on the parent, not on each other). The biggest clean piece is filled in;
+the rest stays out as islands where it lay, and is looked at again on the next pass.
+
+| | before | after |
+|---|---:|---:|
+| gun nets | 125 | 118 |
+| gun part3 nets | 33 | 27 |
+| gun part3, share of the square under small islands | 14.4% | 3.3% |
+| gun part9, the same | 19.1% | 3.9% |
+| gun stretch, mean / max | 2.10% / 3.42 | 2.12% / 5.35 |
+| 15-mesh seam length (finished layout) | 14.9 | 14.1 |
+| 15-mesh stretch | 3.64% | 3.73% |
+| 15-mesh fill | 47.6% | 47.8% |
+
+Largest seam drops: IridescenceLamp 9.7 → 7.7, SheenChair 13.1 → 11.3, DamagedHelmet 19.0 → 16.9, AntiqueCamera
+43.8 → 40.4, ToyCar 18.3 → 16.8. The long threads across part3's layout are gone. The price is a little stretch on
+the filled pieces (a fill may squash its orphan, `FILL_STRETCH`), which is where the gun's max went.
+
+No test of its own: it runs under the suite's invariants (no flips, no overlap, the core shapes, `gun_packs_tightly`)
+and the scoreboard. A small constructed case would be worth having.
+
+**Still there: part9's threads.** Two fixes were tried on them and removed, each built on a wrong guess about what
+they were:
+1. *Thin strips may hang on a net only along a quarter of their outline.* Changed nothing on part9 and broke up nets
+   elsewhere (118 → 127).
+2. *Cut a thin strip where it leaves its parent's border before filling it.* 118 → 138 islands, threads unchanged.
+
+What they are (seen with `JOIN=0`): hidden rim strips one triangle wide that leave charting already shaped like the
+outline they run round, some of them closed loops. They are charts in their own right before `join` sees them, so
+the place to deal with them is `region` — a hidden rim that thin should go to the face it borders when the charts
+are made, not be repaired afterwards.

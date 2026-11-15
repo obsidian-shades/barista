@@ -676,6 +676,78 @@ pub fn book(m: &Mesh, a: &Island, b: &Island, run: &[(u32, u32)], tol: f64, page
     Some(Island { part: a.part, l, f, spine })
 }
 
+/// An island's triangles in `pieces`, each as an island of its own lying where it lay; the island's own slits stay
+/// cut. None if a piece overlaps itself or has no border.
+fn islands_of(m: &Mesh, s: &Island, pieces: &[Vec<u32>]) -> Option<Vec<Island>> {
+    let mut sides: Map<u64, Set<u64>> = Map::default();
+    for t in &s.l.t { for k in 0..3 { let (x, y) = (t[k], t[(k + 1) % 3]); sides.entry(ek(s.l.orig[x as usize], s.l.orig[y as usize])).or_default().insert(ek(x, y)); } }
+    let cut: Set<u64> = sides.into_iter().filter(|(_, x)| x.len() > 1).map(|(k, _)| k).collect();
+    pieces.iter().map(|ts| sub_island(m, &s.l, &s.f, ts, &cut).map(|(l, f)| Island { part: s.part, l, f, spine: None })).collect()
+}
+
+/// Least triangles an orphan must have for a partial fill, and the least share of its area that has to fit.
+const PART_MIN: usize = 8;
+const PART_SHARE: f64 = 0.5;
+
+/// A fill that fails on a few triangles, made for the rest: `b` is pinned along `run` as `book` pins it, and grown
+/// from that border over the triangles that lie clean — not flipped, clear of the parent's outline, not on the
+/// parent, not on each other. The biggest such piece (polygons whole) is filled into `a`; what's left of `b` comes
+/// back as islands of its own, as it lay. A long strip that crosses the parent at one corner goes in up to the
+/// corner instead of staying out whole. None when all of it fits (then `book` had another reason), under half does,
+/// or the piece that fits doesn't fill either.
+pub fn book_part(m: &Mesh, a: &Island, b: &Island, run: &[(u32, u32)], tol: f64) -> Option<(Island, Vec<Island>)> {
+    type P = (f64, f64);
+    let nt = b.l.t.len();
+    if nt < PART_MIN || run.len() < 2 { return None; }
+    // wound the same way round as the parent along the seam: `book` turns such a child over; left alone here
+    if b.l.loops.iter().any(|lp| (0..lp.len()).any(|k| lp[k] == run[0].1 && lp[(k + 1) % lp.len()] == run[1].1)) { return None; }
+    let pins: Vec<(usize, f64, f64)> = run.iter().map(|&(p, c)| (c as usize, a.f.u[p as usize], a.f.v[p as usize])).collect();
+    let fb = crate::flatten::flatten_pinned(m, &b.l, &pins);
+    let tri = |i: usize| b.l.t[i].map(|w| (fb.u[w as usize], fb.v[w as usize]));
+    let segs: Vec<[P; 2]> = a.l.loops.iter().flat_map(|lp| (0..lp.len()).map(move |k| (lp[k] as usize, lp[(k + 1) % lp.len()] as usize)))
+        .map(|(x, y)| [(a.f.u[x], a.f.v[x]), (a.f.u[y], a.f.v[y])]).collect();
+    let (mut lo, mut hi) = ((f64::MAX, f64::MAX), (f64::MIN, f64::MIN));
+    for q in segs.iter().flatten() { (lo, hi) = ((lo.0.min(q.0), lo.1.min(q.1)), (hi.0.max(q.0), hi.1.max(q.1))); }
+    // the tolerance `measure` reads outline crossings with: a pinned edge lies on the parent's and crosses nothing
+    let size = (hi.0 - lo.0).max(hi.1 - lo.1).max(1e-300);
+    let eps = size * size * 1e-7;
+    let side = |a: P, b: P, c: P| {
+        let s = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+        if s.abs() < eps { 0. } else { s.signum() }
+    };
+    let cross = |p: P, q: P, r: P, s: P| side(p, q, r) * side(p, q, s) < 0. && side(r, s, p) * side(r, s, q) < 0.;
+    let centre = |t: [P; 3]| ((t[0].0 + t[1].0 + t[2].0) / 3., (t[0].1 + t[1].1 + t[2].1) / 3.);
+    let within = |t: [P; 3], c: P| { let s = side(t[0], t[1], t[2]); s != 0. && (0..3).all(|k| side(t[k], t[(k + 1) % 3], c) == s) };
+    let on_parent = |c: P| segs.iter().filter(|s| (s[0].1 > c.1) != (s[1].1 > c.1) && c.0 < s[0].0 + (c.1 - s[0].1) / (s[1].1 - s[0].1) * (s[1].0 - s[0].0)).count() % 2 == 1;
+    // ponytail: every triangle against the parent's whole outline and every triangle taken; a grid if orphans get big
+    let clear = |i: usize| fb.e[i].is_finite() && { let t = tri(i); !on_parent(centre(t)) && !segs.iter().any(|s| (0..3).any(|k| cross(t[k], t[(k + 1) % 3], s[0], s[1]))) };
+    let apart = |x: [P; 3], y: [P; 3]| !(0..3).any(|i| (0..3).any(|j| cross(x[i], x[(i + 1) % 3], y[j], y[(j + 1) % 3]))) && !within(x, centre(y)) && !within(y, centre(x));
+    let mut et: Map<u64, Vec<usize>> = Map::default();
+    for (i, t) in b.l.t.iter().enumerate() { for k in 0..3 { et.entry(ek(t[k], t[(k + 1) % 3])).or_default().push(i); } }
+    let mut queue: Vec<usize> = run.chunks_exact(2).filter_map(|e| et.get(&ek(e[0].1, e[1].1))).flatten().copied().collect();
+    let (mut done, mut taken, mut q) = (vec![false; nt], Vec::new(), 0);
+    while q < queue.len() {
+        let j = queue[q];
+        q += 1;
+        if std::mem::replace(&mut done[j], true) || !clear(j) || taken.iter().any(|&i| !apart(tri(i), tri(j))) { continue; }
+        taken.push(j);
+        for k in 0..3 { queue.extend(et[&ek(b.l.t[j][k], b.l.t[j][(k + 1) % 3])].iter().filter(|&&i| !done[i])); }
+    }
+    let area = |ts: &[u32]| ts.iter().map(|&t| m.a[t as usize]).sum::<f64>();
+    let fits: Set<usize> = taken.iter().copied().collect();
+    let (good, rest): (Vec<usize>, Vec<usize>) = (0..nt).partition(|i| fits.contains(i));
+    if rest.is_empty() || good.is_empty() { return None; }
+    let ids = |v: Vec<usize>| v.into_iter().map(|i| b.l.tris[i]).collect::<Vec<u32>>();
+    let mut pieces = whole(m, vec![ids(good), ids(rest)]);
+    pieces.sort_by(|x, y| area(y).total_cmp(&area(x)).then(x[0].cmp(&y[0])));
+    if pieces.len() < 2 || !fits.contains(&b.l.tris.iter().position(|&t| t == pieces[0][0])?) || area(&pieces[0]) < PART_SHARE * area(&b.l.tris) { return None; }
+    let mut made = islands_of(m, b, &pieces)?;
+    let g = made.remove(0);
+    let (glue, _) = shared(m, a, &g);
+    if glue.is_empty() { return None; }
+    Some((book(m, a, &g, &glue, tol, false)?, made))
+}
+
 /// A fill's notch opened again: the orphan's triangles (`from` on) and a few rings of the parent's round them laid
 /// out anew, the rest held as it lies. Tutte's embedding inside the held ring first (each free vertex a positive mix
 /// of its neighbours, with the cotan weights clamped positive: it doesn't flip in a ring that's star-shaped about the

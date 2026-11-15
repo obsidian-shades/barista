@@ -561,7 +561,7 @@ async function task(label: string, job: () => Promise<void>) {
 /** The drawn mirror plane as the engine's `PartIn.symmetry` (a point and a normal): empty means auto-detect. */
 const planeArg = (s: State) => (s.symPlane ? [...s.symPlane.c, ...s.symPlane.n] : []);
 /** No seams measured yet (a preview or Poly Doc's bare mesh): a new unwrap fills them in (`Stats.seams`). */
-const NO_SEAMS = () => ({ length: 0, hidden: 0, exposed: 0, bare: 0, spurs: 0, spur_length: 0, steps: 0, inside: 0 });
+const NO_SEAMS = () => ({ length: 0, hidden: 0, exposed: 0, bare: 0, shown: 0, spurs: 0, spur_length: 0, steps: 0, inside: 0 });
 let latest = 0;
 async function solve(refit = true) {
   const { parts, params } = get(), me = ++latest;

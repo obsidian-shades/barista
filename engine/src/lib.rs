@@ -305,6 +305,31 @@ fn see(parts: &[PartIn], meshes: &[mesh::Mesh]) {
     });
 }
 
+/// The seams that show in the finished layout (`judge::Seams::shown`): every mesh edge whose two sides lie apart in
+/// UV, by its length where it is in sight and its two faces are one smooth surface. A hinge inside a net is not one.
+fn shown(meshes: &[mesh::Mesh], isl: &[chart::Island]) -> f64 {
+    let mut sides: Vec<mesh::Map<u64, Vec<[f64; 4]>>> = meshes.iter().map(|_| mesh::Map::default()).collect();
+    for s in isl {
+        for t in &s.l.t {
+            for k in 0..3 {
+                let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                let (a, b) = if s.l.orig[a] < s.l.orig[b] { (a, b) } else { (b, a) };
+                sides[s.part].entry(mesh::ek(s.l.orig[a], s.l.orig[b])).or_default().push([s.f.u[a], s.f.v[a], s.f.u[b], s.f.v[b]]);
+            }
+        }
+    }
+    let (mut len, mut area) = (0., 0.);
+    for (m, sides) in meshes.iter().zip(&sides) {
+        area += m.a.iter().sum::<f64>() * m.radius * m.radius;
+        for (&key, uv) in sides {
+            let ([p, q], [s, t]) = (&uv[..], &m.edges[&key][..]) else { continue };
+            if (0..4).all(|k| (p[k] - q[k]).abs() < 1e-6) || mesh::dot(m.n[*s as usize], m.n[*t as usize]) <= chart::SMOOTH.to_radians().cos() { continue; }
+            len += m.sight(key) * mesh::dist(m.pt((key >> 32) as u32), m.pt((key & 0xffff_ffff) as u32)) * m.radius;
+        }
+    }
+    if area > 0. { len / area.sqrt() } else { 0. }
+}
+
 pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
     let t0 = Instant::now();
     if parts.is_empty() {
@@ -458,7 +483,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
     let area: f64 = meshes.iter().map(|m| m.a.iter().sum::<f64>()).sum();
     let stats = Stats {
         islands: count, tris: n, flips, overlap, efficiency, twins: twins.len(),
-        seams: seams.seams(area.sqrt()),
+        seams: judge::Seams { shown: shown(&meshes, &isl), ..seams.seams(area.sqrt()) },
         mean_stretch: if sum_a > 0. { sum_e / sum_a } else { 0. },
         max_stretch: max_e,
         good_area: if sum_a > 0. { good / sum_a } else { 0. },
