@@ -770,8 +770,11 @@ const INSIDE: f64 = 1e3;
 fn seam_adj(m: &Mesh, l: &Local) -> Vec<Vec<(u32, f64)>> { adj_by(l, |a, b| seam_cost(m, a, b)) }
 
 /// What a seam along welded edge a–b costs: its length, less where it won't be seen. In a concave crease (a groove's
-/// floor, a wall's inside corner) down to half at a right angle; on surface hidden inside the model (as charting
-/// found it, `Mesh::hidden`) down to a quarter.
+/// floor, a wall's inside corner) down to half at a right angle; where nothing outside the model can see it
+/// (`Mesh::sight`: inside a well, on a face pressed against another part) down to a quarter.
+/// Faces meeting flatter than this (degrees) are one smooth surface: a seam between them has no edge to hide along.
+pub(crate) const SMOOTH: f64 = 30.;
+
 pub(crate) fn seam_cost(m: &Mesh, a: u32, b: u32) -> f64 {
     let ts = &m.edges[&ek(a, b)];
     let mut w = 1.;
@@ -780,7 +783,7 @@ pub(crate) fn seam_cost(m: &Mesh, a: u32, b: u32) -> f64 {
         // concave: each triangle lies on the side the other faces
         if dot(sub(m.centroid(t), m.centroid(s)), ns) > 0. { w *= 1. - 0.5 * (dot(ns, nt).clamp(-1., 1.).acos() / std::f64::consts::FRAC_PI_2).min(1.); }
     }
-    if let Some(h) = m.hidden.get() { w *= 1. - 0.75 * ts.iter().filter(|&&t| h[t as usize]).count() as f64 / ts.len() as f64; }
+    w *= 0.25 + 0.75 * m.sight(ek(a, b));
     if m.inside(ek(a, b)) { w *= INSIDE; }
     w * dist(m.pt(a), m.pt(b))
 }

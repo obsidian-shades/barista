@@ -71,9 +71,11 @@ pub struct Params {
     /// Join islands into nets (a cube's faces into its cross) where they fit without overlapping.
     pub join: bool,
     /// How far the atlas may break a net up again, 0..1. A net saves seams but spends its own box: one that fills
-    /// under half of the smallest box round it (a band folding back across itself) leaves more texture unused than
-    /// the seam it saves is worth. 0 keeps every net (a paper model, the cube's cross); 1 breaks every net that
-    /// packs better apart, island for island; in between breaks the worst of them (fill, worst first).
+    /// little of the smallest box round it (a band folding back across itself, a flank with an arm sticking out)
+    /// leaves more texture unused than the seam it saves is worth. 0 keeps every net (a paper model, the cube's
+    /// cross); above it, a net filling under 80% × `atlas` of its box is cut at the hinges that pay (`loosen`); at 1
+    /// every island on its own is tried too. Whatever is tried is packed, and kept only if it fills the square better.
+    /// From 0.5 the islands also stop standing upright in the square and take whichever quarter turn packs best.
     pub atlas: f64,
     /// Pack every part into one shared atlas; otherwise each part gets its own 0..1 square.
     pub one_atlas: bool,
@@ -165,65 +167,142 @@ fn uv_set(m: &mesh::Mesh, isl: &[chart::Island], ms: &[usize]) -> pack::UvSet {
     set
 }
 
-/// How much of its square a part's islands fill when packed on their own: what that part's atlas will be worth.
-fn fill(m: &mesh::Mesh, isl: &[chart::Island], nets: &[usize]) -> f64 {
+/// How much of its square a part's islands fill when packed on their own, a mirrored net with its image beside it
+/// (`twins`, as the real pack lays them): what that part's atlas will be worth.
+fn fill(m: &mesh::Mesh, isl: &[chart::Island], nets: &[usize], twins: &[(usize, usize)], any: bool) -> f64 {
     let n = nets.iter().max().map_or(0, |x| x + 1);
     let mut members = vec![Vec::new(); n];
     for (i, &g) in nets.iter().enumerate() { members[g].push(i); }
-    let mut sets: Vec<pack::UvSet> = members.iter().map(|ms| uv_set(m, isl, ms)).collect();
-    pack::pack(&mut sets, true);
+    let mut slots: Vec<Option<pack::UvSet>> = members.iter().map(|ms| Some(uv_set(m, isl, ms))).collect();
+    let gap = pack::gap(slots.iter().flatten());
+    let twin: mesh::Map<usize, usize> = twins.iter().copied().collect();
+    let image: mesh::Set<usize> = twins.iter().map(|t| t.1).collect();
+    let mut sets: Vec<pack::UvSet> = (0..n).filter(|g| !image.contains(g)).map(|g| {
+        let s = slots[g].take().unwrap();
+        match twin.get(&g) { Some(&h) => pack::twin(s, slots[h].take().unwrap(), gap), None => s }
+    }).collect();
+    pack::pack_in(&mut sets, true, any, 8);
     sets.iter().map(pack::area).sum()
 }
 
 /// How much better the loose islands must pack than the nets before a net is broken up.
 const NETS_PAY: f64 = 1.02;
 
-/// A net that fills less of its own box than this is broken back into its islands before packing: on a mirrored
-/// part the whole part goes loose instead.
-const NET_KEEP: f64 = 0.48;
+/// From this `atlas` on, islands pack at whichever quarter turn fills best instead of standing upright.
+const ANY_TURN: f64 = 0.5;
 
-/// Break up the nets that don't pack, up to `atlas` of the candidates: each net is measured by the box it will be
-/// placed in, and one that leaves too much of that box dead carries more atlas cost than the seam it saves. The
-/// islands themselves stay as they are (same layout, same count) — only their net number changes, so this costs a
-/// pack, not a solve.
+/// The share of its own smallest box a net has to fill at `atlas` = 1 to be left alone (`loosen`); `atlas` scales it.
+const NET_FULL: f64 = 0.8;
+/// How much a cut has to raise a net's box fill to be made.
+const CUT_PAYS: f64 = 1.02;
+
+/// Cut the nets that don't pack at their hinges. A net is measured by the box it will be placed in; one filling under
+/// `NET_FULL × atlas` of it is cut in two at the hinge that leaves the two pieces filling their own boxes best (the
+/// arm that sticks out of a flank comes off, the flank stays whole), and each piece is looked at again. A hinge is
+/// a seam `join` closed, so opening it puts back a seam and nothing else: the islands stay as they are (same layout,
+/// same count), each piece keeps its members where they lie — only net numbers change, so this costs a pack, not
+/// a solve.
 fn loosen(isl: &[chart::Island], nets: &[usize], atlas: f64) -> Vec<usize> {
     if !(atlas > 0.) { return nets.to_vec(); }
+    let target = NET_FULL * atlas.min(1.);
     let n = nets.iter().max().map_or(0, |x| x + 1);
     let mut members = vec![Vec::new(); n];
     for (i, &g) in nets.iter().enumerate() { members[g].push(i); }
-    let mut worst: Vec<(f64, usize)> = members.iter().enumerate()
-        .filter(|(_, ms)| ms.len() > 1)
-        .map(|(g, ms)| (join::net_fill(isl, ms), g))
-        .filter(|&(f, _)| f < NET_KEEP)
-        .collect();
-    worst.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let cut = ((worst.len() as f64) * atlas.min(1.)).round() as usize;
-    let broken: std::collections::HashSet<usize> = worst.iter().take(cut).map(|&(_, g)| g).collect();
-    let (mut out, mut next) = (vec![0usize; nets.len()], 0usize);
-    for (g, ms) in members.iter().enumerate() {
-        let keep = !broken.contains(&g);
-        for (k, &i) in ms.iter().enumerate() { out[i] = if keep { next } else { next + k }; }
-        next += if keep { 1 } else { ms.len().max(1) };
+    // hinged: two islands of one net whose copies of a shared edge lie on each other
+    let mut at: mesh::Map<u64, Vec<(usize, [f64; 4])>> = mesh::Map::default();
+    for (i, s) in isl.iter().enumerate() {
+        if members[nets[i]].len() < 2 { continue; }
+        for lp in &s.l.loops {
+            for k in 0..lp.len() {
+                let (a, b) = (lp[k] as usize, lp[(k + 1) % lp.len()] as usize);
+                let (a, b) = if s.l.orig[a] < s.l.orig[b] { (a, b) } else { (b, a) };
+                at.entry(mesh::ek(s.l.orig[a], s.l.orig[b])).or_default().push((i, [s.f.u[a], s.f.v[a], s.f.u[b], s.f.v[b]]));
+            }
+        }
+    }
+    let mut hinged: Vec<mesh::Set<usize>> = vec![mesh::Set::default(); isl.len()];
+    for list in at.values() {
+        let [(i, p), (j, q)] = list[..] else { continue };
+        let eps = 1e-6 * (p[2] - p[0]).hypot(p[3] - p[1]);
+        if i != j && nets[i] == nets[j] && (0..4).all(|k| (p[k] - q[k]).abs() <= eps) { hinged[i].insert(j); hinged[j].insert(i); }
+    }
+    let (mut out, mut next, mut todo) = (vec![0usize; nets.len()], 0usize, members);
+    while let Some(ms) = todo.pop() {
+        if ms.is_empty() { continue; }
+        let (area, bx) = join::net_box(isl, &ms);
+        let mut best: Option<(f64, Vec<usize>, Vec<usize>)> = None;
+        if ms.len() > 1 && area / bx < target {
+            let inside: mesh::Set<usize> = ms.iter().copied().collect();
+            for &i in &ms {
+                for &j in hinged[i].iter().filter(|&&j| i < j && inside.contains(&j)) {
+                    // i's side of the net without the hinge i–j; a net that holds together round it has no cut there
+                    let (mut side, mut q) = (vec![i], 0);
+                    let mut seen: mesh::Set<usize> = [i].into_iter().collect();
+                    while q < side.len() {
+                        let x = side[q];
+                        q += 1;
+                        for &y in &hinged[x] {
+                            if inside.contains(&y) && !(x == i && y == j) && seen.insert(y) { side.push(y); }
+                        }
+                    }
+                    if seen.contains(&j) { continue; }
+                    let rest: Vec<usize> = ms.iter().copied().filter(|x| !seen.contains(x)).collect();
+                    let fill = area / (join::net_box(isl, &side).1 + join::net_box(isl, &rest).1);
+                    if best.as_ref().is_none_or(|b| fill > b.0) { best = Some((fill, side, rest)); }
+                }
+            }
+        }
+        match best {
+            Some((fill, a, b)) if fill > CUT_PAYS * area / bx => todo.extend([a, b]),
+            _ => { for &i in &ms { out[i] = next; } next += 1; }
+        }
     }
     out
 }
 
-/// Nets or loose islands: pack each way and keep whichever fills its square better (the nets have to be worth
-/// `NETS_PAY`). Both assignments run over the same islands.
-fn pick_nets(m: &mesh::Mesh, isl: &[chart::Island], a: Vec<usize>, b: Vec<usize>) -> Vec<usize> {
-    if a == b { return a; } // nothing broke up: no need to pack it twice
-    if fill(m, isl, &a) * NETS_PAY >= fill(m, isl, &b) { a } else { b }
+/// The nets as joined, or one of the looser assignments in `others`: pack each and keep whichever fills its square
+/// best (the nets have to be beaten by `NETS_PAY`). All run over the same islands.
+fn pick_nets(m: &mesh::Mesh, isl: &[chart::Island], nets: Vec<usize>, others: Vec<Vec<usize>>, any: bool) -> Vec<usize> {
+    let others: Vec<Vec<usize>> = others.into_iter().filter(|o| *o != nets).collect();
+    if others.is_empty() { return nets; } // nothing broke up: no need to pack it twice
+    let mut best = (fill(m, isl, &nets, &[], any) * NETS_PAY, nets);
+    for o in others {
+        let f = fill(m, isl, &o, &[], any);
+        if f > best.0 { best = (f, o); }
+    }
+    best.1
 }
 
 /// The same choice where the two ways solve the part differently (a mirrored part: nets and loose halves are two
 /// runs). `loose` is only called when the nets leave something on the table.
 fn arbitrate(m: &mesh::Mesh, nets: (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>),
-             loose: impl FnOnce() -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>)) -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>) {
-    if fill(m, &nets.0, &nets.1) >= 0.5 { return nets; }
-    let a = fill(m, &nets.0, &nets.1);
+             loose: impl FnOnce() -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>), any: bool) -> (Vec<chart::Island>, Vec<usize>, Vec<(usize, usize)>) {
+    let a = fill(m, &nets.0, &nets.1, &nets.2, any);
+    if a >= 0.5 { return nets; }
     let alt = loose();
-    let b = fill(m, &alt.0, &alt.1);
+    let b = fill(m, &alt.0, &alt.1, &alt.2, any);
     if b > a * NETS_PAY { alt } else { nets }
+}
+
+/// A face that under this share of its sky can see is seen from nowhere: depth-map noise where two parts touch, not a
+/// view. Above it, however shaded (a groove, a trigger guard's inside), someone looking from the right side sees it.
+const UNSEEN: f32 = 0.04;
+
+/// Where a seam would be out of sight: per triangle, whether any of the sky round its face sees it with every part
+/// of the model in the way (the exporter's own AO, `texture::bake::Occlusion`: 96 depth maps), at its middle and
+/// halfway to each corner. Kept on each mesh as `Mesh::seen`, which prices seams (`chart::seam_cost`) and is what
+/// `judge` reports as exposed. Shade is not hiding: pricing seams by how dark a spot is drew them into the trigger
+/// guard and cut the gun's flank to get there.
+fn see(parts: &[PartIn], meshes: &[mesh::Mesh]) {
+    let occ = texture::bake::Occlusion::new(&parts.iter().map(|q| &q.positions[..]).collect::<Vec<_>>());
+    meshes.par_iter().for_each(|m| {
+        let seen = (0..m.f.len() as u32).into_par_iter().map(|t| {
+            let (c, n) = (m.centroid(t), m.n[t as usize].map(|x| x as f32));
+            let at = |q: mesh::V3| occ.ao(m.to_world(q), n);
+            at(c).max(m.f[t as usize].iter().map(|&v| { let p = m.pt(v); at([0, 1, 2].map(|k| (c[k] + p[k]) / 2.)) }).fold(0., f32::max)) >= UNSEEN
+        }).collect();
+        let _ = m.seen.set(seen);
+    });
 }
 
 pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
@@ -235,6 +314,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
     let meshes = parts.par_iter().enumerate()
         .map(|(i, q)| mesh::Mesh::from_soup(&q.positions).map(|mut m| { m.set_polys(&q.polys); m }).map_err(|e| named(i, e)))
         .collect::<Result<Vec<_>, _>>()?;
+    see(parts, &meshes);
     #[allow(clippy::type_complexity)]
     let hand: Vec<mesh::Set<u64>> = meshes.par_iter().zip(parts).map(|(m, q)| m.edges_at(&q.seams)).collect();
     // a part that is another moved and turned (a box of identical cases) takes that part's islands, not a solve of its own
@@ -265,7 +345,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
                 let (v, nets, twins) = if p.join && p.atlas > 0. {
                     let mut loose = p;
                     loose.join = false;
-                    arbitrate(m, joined, || symmetry::unwrap(m, &s, &seams, &loose))
+                    arbitrate(m, joined, || symmetry::unwrap(m, &s, &seams, &loose), p.atlas >= ANY_TURN)
                 } else { joined };
                 // the halves' cuts are the part's cuts; the size change doesn't move them
                 let j = judge::measure(m, &v);
@@ -277,8 +357,10 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
                 let j = judge::measure(m, &v);
                 if !p.join { let n = v.len(); (v, (0..n).collect(), vec![], j) } else {
                     let nets = join::join(m, &mut v, p.tol);
-                    let loose = loosen(&v, &nets, p.atlas);
-                    let nets = pick_nets(m, &v, nets, loose);
+                    // cut at the hinges that pay; at full `atlas` every island on its own is tried as well
+                    let mut looser = vec![loosen(&v, &nets, p.atlas)];
+                    if p.atlas >= 1. { looser.push((0..v.len()).collect()); }
+                    let nets = if p.atlas > 0. { pick_nets(m, &v, nets, looser, p.atlas >= ANY_TURN) } else { nets };
                     (v, nets, vec![], j)
                 }
             }
@@ -321,7 +403,7 @@ pub fn unwrap(parts: &[PartIn], p: Params) -> Result<Output, String> {
             let s = slots[g].take().unwrap();
             match twin.get(&g) { Some(&h) => pack::twin(s, slots[h].take().unwrap(), gap), None => s }
         }).collect();
-        if !group.is_empty() { pack::pack(&mut group, true); }
+        if !group.is_empty() { pack::pack(&mut group, true, p.atlas >= ANY_TURN); }
         for (&g, mut set) in a.iter().zip(group) {
             if let Some(&h) = twin.get(&g) {
                 let n = members[g].iter().map(|&i| isl[i].f.u.len()).sum();
@@ -399,7 +481,7 @@ pub fn repack(islands: Vec<Vec<f32>>, rotate: bool) -> Vec<Vec<f32>> {
         pack::UvSet { u, v, outline, tris, along: None, xyz: vec![] }
     }).collect();
     if sets.iter().any(|s| s.u.is_empty()) { return islands; }
-    pack::pack(&mut sets, rotate);
+    pack::pack(&mut sets, rotate, false);
     sets.into_iter().map(|s| s.u.iter().zip(&s.v).flat_map(|(&u, &v)| [u as f32, v as f32]).collect()).collect()
 }
 

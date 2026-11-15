@@ -8,6 +8,10 @@ export interface Seams {
   length: number;
   /** Share of the seam length on surface hidden inside the model. */
   hidden: number;
+  /** Share of the seam length that can be seen from somewhere outside the model (other parts in the way). */
+  exposed: number;
+  /** Share in sight on smooth surface (no hard edge to hide along): the seams that show. */
+  bare: number;
   /** Dead-end runs shorter than 6% of √area: they open nothing. */
   spurs: number;
   spur_length: number;

@@ -164,3 +164,23 @@ fn quads_stay_whole() {
         assert_eq!(split, 0, "{name}: {split} quads cut along their diagonal");
     }
 }
+
+#[test]
+fn the_atlas_dial_trades_nets_for_fill() {
+    // the cube's cross fills 6/16 of its square; cut at its hinges (`loosen`) it packs tighter, and nothing but the
+    // net numbers changes: same triangles, no stretch, no overlap
+    let cube = shapes::get("cube").unwrap();
+    let net = unwrap_soup(&cube, Params::default()).unwrap().stats;
+    let cut = unwrap_soup(&cube, Params { atlas: 1., ..Params::default() }).unwrap().stats;
+    assert_eq!(net.islands, 1);
+    assert!(cut.islands > 1 && cut.islands <= 6, "{} islands", cut.islands);
+    assert!(cut.efficiency > net.efficiency + 0.1, "fill {:.2} → {:.2}", net.efficiency, cut.efficiency);
+    assert_eq!((cut.tris, cut.flips), (net.tris, 0));
+    assert!(cut.overlap < 0.001 && cut.mean_stretch < 0.005, "overlap {} stretch {}", cut.overlap, cut.mean_stretch);
+    // and it never packs worse than the nets
+    for name in shapes::NAMES {
+        let s = shapes::get(name).unwrap();
+        let (a, b) = (unwrap_soup(&s, Params::default()).unwrap().stats, unwrap_soup(&s, Params { atlas: 1., ..Params::default() }).unwrap().stats);
+        assert!(b.efficiency >= a.efficiency - 0.01 && b.overlap < 0.001 && b.flips == 0, "{name}: fill {:.2} → {:.2}", a.efficiency, b.efficiency);
+    }
+}

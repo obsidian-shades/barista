@@ -67,3 +67,18 @@ fn a_seam_never_lands_inside_a_polygon() {
         assert_eq!(out.stats.seams.inside, 0., "{name}: a seam runs inside a polygon");
     }
 }
+#[test]
+fn a_covered_face_is_out_of_sight() {
+    // a cube on its own: every seam of its cross is in plain sight
+    let cube = shapes::get("cube").unwrap();
+    let alone = unwrap_soup(&cube, Params::default()).unwrap().stats.seams;
+    assert!(alone.exposed > 0.99, "a lone cube's seams are all in sight, got {:.2}", alone.exposed);
+    // the same cube with a wide slab lying on its top face: the seams round that face are covered by another part
+    let top = cube.chunks(3).map(|p| p[1]).fold(f32::MIN, f32::max);
+    let slab: Vec<f32> = cube.chunks(3).flat_map(|p| [p[0] * 3., p[1] * 0.2, p[2] * 3.]).collect();
+    let low = slab.chunks(3).map(|p| p[1]).fold(f32::MAX, f32::min);
+    let slab: Vec<f32> = slab.chunks(3).flat_map(|p| [p[0], p[1] - low + top, p[2]]).collect();
+    let parts = [PartIn { name: "cube".into(), positions: cube, ..Default::default() }, PartIn { name: "slab".into(), positions: slab, ..Default::default() }];
+    let both = unwrap(&parts, Params::default()).unwrap().stats.seams;
+    assert!(both.exposed < 0.9, "the covered face's seams should be out of sight, exposed {:.2}", both.exposed);
+}

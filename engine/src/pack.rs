@@ -73,8 +73,9 @@ fn square_up(u: &[f64], v: &[f64], loops: &[Vec<usize>]) -> Option<f64> {
 /// box, else its straight edges — and from up itself only when it has none. Unsigned up (mirrored halves) may also
 /// turn round; a narrow strip (its width under a tenth of the √area of everything packed, `total`) may lie on its
 /// side, never upside down. Otherwise (a UV-only repack: `total` None; a set under 2% of `total`, too small to read
-/// which way is up): squared up — a book's spine, straight edges or tightest box — at any quarter turn.
-fn turns(s: &UvSet, total: Option<f64>) -> Vec<f64> {
+/// which way is up): squared up — a book's spine, straight edges or tightest box — at any quarter turn. `any`: fill
+/// before reading — nothing stands upright, and the tightest box's quarter turns are tried beside the squared ones.
+fn turns(s: &UvSet, total: Option<f64>, any: bool) -> Vec<f64> {
     let (u, v, b) = (&s.u, &s.v, &s.outline);
     let bbox = |th: f64| {
         let (cs, sn) = (th.cos(), th.sin());
@@ -89,7 +90,7 @@ fn turns(s: &UvSet, total: Option<f64>) -> Vec<f64> {
     let tight = (-20..=20).map(|d| tight + (d as f64 * 0.05).to_radians()).min_by(boxed).unwrap();
     let (w, h) = bbox(tight);
     let q = std::f64::consts::FRAC_PI_2;
-    if let Some((up, signed)) = upright(s).filter(|_| total.is_some_and(|a| area_of(s) >= 0.02 * a)) {
+    if let Some((up, signed)) = upright(s).filter(|_| !any && total.is_some_and(|a| area_of(s) >= 0.02 * a)) {
         let strip = w.max(h) >= 3. * w.min(h);
         let narrow = strip && w.min(h) <= 0.1 * total.unwrap().sqrt();
         let lie = if strip { Some(tight) } else { square_up(u, v, b) };
@@ -98,7 +99,8 @@ fn turns(s: &UvSet, total: Option<f64>) -> Vec<f64> {
         return ks.iter().map(|k| th + k * q).collect();
     }
     let th = s.along.map(|a| -a).or_else(|| square_up(u, v, b)).unwrap_or(tight);
-    (0..4).map(|k| th + k as f64 * q).collect()
+    let both = any && (th - tight).rem_euclid(q).min(q - (th - tight).rem_euclid(q)) > 1e-3;
+    (0..4).flat_map(|k| [Some(th + k as f64 * q), both.then_some(tight + k as f64 * q)]).flatten().collect()
 }
 
 /// Area of a set's triangles: after `pack`, the share of its square it fills.
@@ -206,14 +208,20 @@ impl Atlas {
 /// Optionally turn each island to its squared-up (or smallest-box) angle and try all four quarter turns of that,
 /// then pack them all at one scale (so texel density stays as it is between islands): rasterise each one's
 /// triangles and drop them, biggest first, into the lowest then leftmost spot where they keep the padding, the
-/// way xatlas does. A few atlas widths are tried; the smallest square wins. Rewrites u, v into 0..1.
-pub fn pack(isl: &mut [UvSet], rotate: bool) {
+/// way xatlas does. A few atlas widths are tried; the smallest square wins. Rewrites u, v into 0..1. `any`: every
+/// set at whichever quarter turn packs best instead of upright (`turns`): about 4 points of fill on the gun's parts.
+// ponytail: `any` doubles the turns tried per set, so the gun packs in ~6 s instead of 2.4; halving the trials lost 5
+// points on its slide. A free-span index in `Atlas::find` if that wait matters.
+pub fn pack(isl: &mut [UvSet], rotate: bool, any: bool) { pack_in(isl, rotate, any, 32) }
+
+/// `pack` over `trials` atlas widths and orders: a few are enough to compare two ways of cutting a part up.
+pub fn pack_in(isl: &mut [UvSet], rotate: bool, any: bool, trials: usize) {
     if isl.is_empty() { return; }
     let area: f64 = isl.iter().map(area_of).sum();
     let t = if area > 0. { area.sqrt() / RES } else { 1. };
     let masks: Vec<Vec<Mask>> = isl.par_iter().map(|s| {
         if !rotate { return vec![mask(s, 0., t)]; }
-        turns(s, Some(area)).into_iter().map(|th| mask(s, th, t)).collect()
+        turns(s, Some(area), any).into_iter().map(|th| mask(s, th, t)).collect()
     }).collect();
     // biggest first, by box area or by longest side (long strips down early, while whole rows are free)
     let mut by_area: Vec<usize> = (0..isl.len()).collect();
@@ -224,9 +232,9 @@ pub fn pack(isl: &mut [UvSet], rotate: bool) {
     // ponytail: brute-force bottom-left scan per set and turn; a skyline or free-span index if big atlases get slow
     let min_w = masks.iter().map(|ms| ms.iter().map(|m| m.w).min().unwrap()).max().unwrap();
     let raw: f64 = masks.iter().map(|ms| ms[0].area as f64).sum();
-    let trials: Vec<(usize, Vec<(usize, usize, usize)>)> = (0..32).into_par_iter().map(|k| {
+    let trials: Vec<(usize, Vec<(usize, usize, usize)>)> = (0..trials).into_par_iter().map(|k| {
         let order = if k % 2 == 0 { &by_area } else { &by_side };
-        let mut a = Atlas { width: ((raw.sqrt() * (1. + 0.05 * (k / 2) as f64)) as usize).max(min_w), rows: vec![], free: vec![] };
+        let mut a = Atlas { width: ((raw.sqrt() * (1. + 1.6 / trials as f64 * (k / 2) as f64)) as usize).max(min_w), rows: vec![], free: vec![] };
         let (mut at, mut used) = (vec![(0, 0, 0); isl.len()], 0);
         for &i in order {
             let mut best: Option<(usize, usize, usize)> = None; // (turn, x, y): the lowest top wins
@@ -314,7 +322,7 @@ pub fn gap<'a>(sets: impl IntoIterator<Item = &'a UvSet>) -> f64 {
 /// A mirrored half's net and its image (`symmetry`: b's UVs are a's with u flipped) as one set, the butterfly: a stood
 /// upright, b beside it facing it across the centre line (the vertices they share), `gap` apart.
 pub fn twin(a: UvSet, b: UvSet, gap: f64) -> UvSet {
-    let th = turns(&a, Some(0.))[0];
+    let th = turns(&a, Some(0.), false)[0];
     let turn = |s: &UvSet, th: f64| -> (Vec<f64>, Vec<f64>) {
         let (cs, sn) = (th.cos(), th.sin());
         s.u.iter().zip(&s.v).map(|(&u, &v)| (cs * u - sn * v, sn * u + cs * v)).unzip()

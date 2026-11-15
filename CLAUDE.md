@@ -34,7 +34,7 @@ squashed, whenever that stretch costs less than the seam); clean but stretched �
 Every finished island that still has red (≥ 50%, `HOT`) the mean hid → `cool` (OptCuts' interior split: cut from the hottest
 vertex to the border, relaxed from the layout as it is, kept if clean and less red; never a closed tube, the seamless torus layout).
 `examples/gun.rs` prints `hot` = that red share of the area.
-Seams are priced by `seam_cost`: length, halved in a right-angle concave crease, quartered on hidden surface (`Mesh::hidden`, from `region`'s ray cone),
+Seams are priced by `seam_cost`: length, halved in a right-angle concave crease, quartered where nothing outside the model can see it (`Mesh::seen`, `lib::see`: per triangle, whether any of the exporter's 96 AO depth maps of *every* part sees it, so a face pressed against another part counts and a seam hides there; `Mesh::hidden`, `region`'s ray cone on the part alone, stands in when a part is solved without the model, as in `edit`. Seen or not, never how shaded: pricing by AO itself drew seams into the trigger guard and cut the gun's flank, and charging chart borders by it broke the mirrored flanks; test `a_covered_face_is_out_of_sight`),
 ×1000 inside a file polygon (`PartIn.polys` → `Mesh::poly`, `Mesh::inside`: a quad's diagonal); `chart::whole` keeps every partition (region charts,
 carve, split) polygon-whole and the torus recut moves whole polygons, so Export writes quads and n-gons back whole (test `quads_stay_whole`);
 cone-tip and hole seams follow the cheapest path, searched over directed edges with a bend cost (`TURN`: a right angle ≈ 2.5
@@ -47,7 +47,7 @@ hole of a bigger island (half its outline shared), or a sliver, is filled back b
 over if wound the other way); if the parent closed the notch up, the orphan and a few rings round it are re-laid (Tutte inside the held ring,
 then SLIM, `refill`); kept if clean and the pair stays within `tol` · `region` also keeps hidden interior patches (ray cone sees no way out)
 out of exterior charts · `pack` squares nets up (a book's spine along an axis), rasterises them and drops each (4 turns) at its
-lowest-top spot (xatlas-style), one square per part unless `one_atlas` · `judge` measures the seams themselves on the charts before `join` — length/√area, share on hidden surface, short dead ends (spurs), staircase turns, seams inside a polygon — as `Stats.seams`, checked by `tests/seams.rs` and printed by the gun benchmark ·
+lowest-top spot (xatlas-style), one square per part unless `one_atlas`; `Params.atlas` (the Dock's "Atlas over nets", 0 = every net kept, the cube's cross) trades nets for fill: a net filling under 80% × atlas of its own smallest box is cut at the hinge that leaves both pieces filling theirs best (`lib::loosen`: a hinge is a seam `join` closed, so only net numbers change), at 1 every island alone is tried too, each candidate is really packed (a mirrored net with its twin) and kept only if it fills better, and from 0.5 islands take whichever quarter turn packs best instead of standing upright (`pack`'s `any`; the gun 45% → 49% at 0.5, 54% at 0.8, 61% at 1, in ~6 s instead of 2.4; test `the_atlas_dial_trades_nets_for_fill`) · `judge` measures the seams themselves on the charts before `join` — length/√area, share on hidden surface, short dead ends (spurs), staircase turns, seams inside a polygon, the share that can be seen at all (`exposed`) and the share seen on smooth surface with no hard edge to hide along (`bare`: the seams that show) — as `Stats.seams`, checked by `tests/seams.rs` and printed by the gun benchmark ·
 `edit` hand edits: relax, stitch, and `reseam` (a seam toggled in the editor re-solves only the islands it touches, each
 fit back onto where it lay at the part's texel density, never the fit's own scale, which shrinks onto a projected shell; a
 stitched edge stays stitched: if the solve would cut it open again, the piece is flattened as its seams leave it; the rest, hand
@@ -188,6 +188,10 @@ named `{base}` on those maps. It used to write a full, mostly empty set per part
   never special-case a shape, never let `ideal.rs` feed back into the algorithm.
 - `engine/examples/gun.rs` is the real-model benchmark (testdata/gun.soup): `cargo run --release --example gun -- ../testdata/gun.soup <out_dir>`
   writes per-part PNGs (3D checker views + UV layout); `CHARTS=1` renders the charting alone. Judge those images, not just the numbers.
+- `engine/examples/bench.rs` is the scoreboard against Blender and the files' own UVs: `blender -b --factory-startup --python
+  tools/unwrap-bench.py -- testdata/bench/src testdata/bench` (15 Khronos sample meshes there, git-ignored; any .glb / .obj / .fbx
+  dropped in joins), then `cargo run --release --example bench -- ../testdata/bench`; every layout is measured by the same
+  function. Results and the study behind them: `docs/unwrap-study.md`, full table `docs/unwrap-scoreboard.md`.
 - Running server locks `engine/target/release`: test with `CARGO_TARGET_DIR=target/check cargo test --release`.
 - `src/api.ts` mirrors `engine/src/lib.rs` (Params, Stats, Output): change both together.
 - Every user action lives in `src/store.ts`; components only read state and call those.

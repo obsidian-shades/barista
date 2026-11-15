@@ -13,6 +13,11 @@
 //!  * `length` — Σ seam length / √(Σ area), as a share of the model's size.
 //!  * `hidden` — share of that length where both sides are surface `region` found inside the model (a seam there is
 //!    never seen: it is what an artist hides in a groove or under an edge).
+//!  * `exposed` — share of that length that can be seen from somewhere outside the model (`Mesh::sight`, with every
+//!    part of it in the way): the number an artist hiding seams drives down.
+//!  * `bare` — share of that length that is in sight *and* on smooth surface (its two faces within `SMOOTH`): a seam
+//!    along a hard edge is where an artist puts one anyway (the shading already breaks there); one across a smooth
+//!    visible face is the seam that shows.
 //!  * `spurs` — dead-end runs shorter than `SPUR` √area: they open nothing and still cost a seam and its texel bleed.
 //!    A *long* dead end is a real relief cut (the back of a head up to the crown) and is not counted.
 //!  * `steps` — share of the length in staircases: sharp turns that sit next to another sharp turn. A single corner
@@ -23,6 +28,7 @@ use crate::chart::Island;
 use crate::mesh::*;
 use serde::Serialize;
 
+use crate::chart::SMOOTH;
 /// A dead end shorter than this share of √area is junk that opens nothing.
 const SPUR: f64 = 0.06;
 /// cos of the turn at a seam vertex above which the seam has turned sharply (a right angle is 0, straight is −1).
@@ -34,6 +40,10 @@ pub struct Seams {
     pub length: f64,
     /// Share of the seam length on surface hidden inside the model (1 = every cut is out of sight).
     pub hidden: f64,
+    /// Share of the seam length that can be seen from somewhere outside the model (0 = every cut is hidden).
+    pub exposed: f64,
+    /// Share of the seam length in sight on smooth surface: the seams that show (0 = none).
+    pub bare: f64,
     /// Dead-end runs shorter than `SPUR` √area: they open nothing.
     pub spurs: usize,
     /// Their length, over √area.
@@ -49,6 +59,8 @@ pub struct Seams {
 pub struct Raw {
     pub len: f64,
     pub hidden: f64,
+    pub exposed: f64,
+    pub bare: f64,
     pub spurs: usize,
     pub spur: f64,
     pub step: f64,
@@ -59,6 +71,8 @@ impl Raw {
     pub fn add(&mut self, o: Raw) {
         self.len += o.len;
         self.hidden += o.hidden;
+        self.exposed += o.exposed;
+        self.bare += o.bare;
         self.spurs += o.spurs;
         self.spur += o.spur;
         self.step += o.step;
@@ -71,6 +85,8 @@ impl Raw {
         Seams {
             length: if unit > 0. { self.len / unit } else { 0. },
             hidden: per(self.hidden),
+            exposed: per(self.exposed),
+            bare: per(self.bare),
             spurs: self.spurs,
             spur_length: if unit > 0. { self.spur / unit } else { 0. },
             steps: per(self.step),
@@ -109,6 +125,8 @@ pub fn measure(m: &Mesh, isl: &[Island]) -> Raw {
         raw.len += len;
         // both sides inside the model: the seam is on surface that's never seen
         if hidden.is_some_and(|h| m.edges[&key].iter().all(|&t| h[t as usize])) { raw.hidden += len; }
+        raw.exposed += len * m.sight(key);
+        if let [s, t] = m.edges[&key][..] { if dot(m.n[s as usize], m.n[t as usize]) > SMOOTH.to_radians().cos() { raw.bare += len * m.sight(key); } }
         if m.inside(key) { raw.inside += len; }
         adj.entry(a).or_default().push((b, len));
         adj.entry(b).or_default().push((a, len));

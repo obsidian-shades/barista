@@ -489,14 +489,14 @@ fn inside(segs: &[Seg], p: (f64, f64)) -> bool {
     odd
 }
 
-/// Share of its smallest box a net fills: the measure `join_once` uses before it lets a net grow, so a net that
-/// slipped through (a book, a fill) can be judged afterwards the same way.
-pub(crate) fn net_fill(isl: &[Island], ms: &[usize]) -> f64 {
+/// A net's UV area and the area of the smallest box round it: their ratio is the measure `join_once` uses before it
+/// lets a net grow, so a net that slipped through (a book, a fill) can be judged afterwards the same way.
+pub(crate) fn net_box(isl: &[Island], ms: &[usize]) -> (f64, f64) {
     let (mut pts, mut area) = (Vec::new(), 0.);
     for &i in ms {
         let s = &isl[i];
         for lp in &s.l.loops { for &k in lp { pts.push((s.f.u[k as usize], s.f.v[k as usize])); } }
         area += uv_area(s);
     }
-    area / min_box(&pts)
+    (area, min_box(&pts))
 }

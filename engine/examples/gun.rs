@@ -179,8 +179,8 @@ fn main() {
     println!("TOTAL {} islands, {} tris, flips {}, stretch {:.2}% (max {:.2}), good {:.1}%, overlap {:.3}%, eff {:.1}%, {:.0} ms",
         s.islands, s.tris, s.flips, s.mean_stretch * 100., s.max_stretch, s.good_area * 100., s.overlap * 100., s.efficiency * 100., s.ms);
     let q = &s.seams;
-    println!("SEAMS {:.2} length/√A, {:.0}% hidden, {} spurs ({:.3}), {:.1}% steps, {:.2}% inside a face",
-        q.length, q.hidden * 100., q.spurs, q.spur_length, q.steps * 100., q.inside * 100.);
+    println!("SEAMS {:.2} length/√A, {:.0}% exposed, {:.1}% bare, {:.0}% hidden, {} spurs ({:.3}), {:.1}% steps, {:.2}% inside a face",
+        q.length, q.exposed * 100., q.bare * 100., q.hidden * 100., q.spurs, q.spur_length, q.steps * 100., q.inside * 100.);
     let Some(dir) = a.get(2) else { return };
     for (k, p) in out.parts.iter().enumerate() {
         let mut img = Img::new(2400, 1200);

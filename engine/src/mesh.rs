@@ -40,6 +40,11 @@ pub struct Mesh {
     /// Per triangle: hidden inside the model (no way out along a cone of rays round its patch's normal), as charting
     /// (`region::charts`) finds it; a seam there is never seen (`seam_cost`). Unset until charted.
     pub hidden: std::sync::OnceLock<Vec<bool>>,
+    /// Per triangle: whether it can be seen from anywhere outside the model, with every part of it in the way
+    /// (`lib::see`). Where it can't, a seam is out of sight: inside a well, on the face one part presses against
+    /// another. A groove or a trigger guard's inside is shaded but seen, and counts as seen. Unset when the part is
+    /// solved without the model round it (`edit`), where `hidden` stands in.
+    pub seen: std::sync::OnceLock<Vec<bool>>,
 }
 
 // ponytail: grid-rounding weld, points straddling a cell edge stay apart; use a kd-tree if real files show cracks
@@ -97,7 +102,7 @@ impl Mesh {
         // a soup (OBJ, glTF) has no polygons: read the quads back out of the triangle pairs before anything charts,
         // so a seam can't run down a quad's diagonal, which the modeller never drew
         let poly = recover_quads(&p, &f, &edges, &n);
-        Ok(Mesh { p, f, poly, src, n, a, edges, center, radius, cells, hidden: Default::default() })
+        Ok(Mesh { p, f, poly, src, n, a, edges, center, radius, cells, hidden: Default::default(), seen: Default::default() })
     }
 
     pub fn pt(&self, v: u32) -> V3 { self.p[v as usize] }
@@ -135,6 +140,18 @@ impl Mesh {
     pub fn neighbors(&self, t: u32) -> impl Iterator<Item = u32> + '_ {
         let f = self.f[t as usize];
         (0..3).flat_map(move |k| self.edges[&ek(f[k], f[(k + 1) % 3])].iter().copied().filter(move |&u| u != t))
+    }
+
+    /// How much of welded edge `key` is in sight, 0..1: the share of its triangles that are `seen`; where that is
+    /// unset, the share charting didn't find `hidden`.
+    pub fn sight(&self, key: u64) -> f64 {
+        let ts = &self.edges[&key];
+        let of = |t: u32| match (self.seen.get(), self.hidden.get()) {
+            (Some(s), _) => if s[t as usize] { 1. } else { 0. },
+            (None, Some(h)) => if h[t as usize] { 0. } else { 1. },
+            _ => 1.,
+        };
+        ts.iter().map(|&t| of(t)).sum::<f64>() / ts.len().max(1) as f64
     }
 
     pub fn centroid(&self, t: u32) -> V3 {
