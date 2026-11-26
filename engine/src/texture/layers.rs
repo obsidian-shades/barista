@@ -2,7 +2,7 @@
 //! on the surface, and what each kind of layer puts there: a fill's material (tri-planar or UV), a decal's ink, a
 //! generator's mask, or the working-resolution pixels upsampled.
 use super::bake::{at, cross, dot, norm, sub, V3};
-use super::{Bevel, Decal, Fill, Gen, Shape};
+use super::{Bevel, Cage, Decal, Fill, Gen, Shape};
 use rayon::prelude::*;
 use std::collections::HashMap;
 
@@ -542,6 +542,73 @@ impl<'a> ShapeSrc<'a> {
         }
         out
     }
+}
+
+/// A cage layer as paint.ts `bakeCage` draws it: the box's axes worked out once, each triangle's texel size for the slope.
+pub struct CageSrc<'a> { c: &'a Cage, ax: [D3; 3], texel: Vec<f64>, tint: [f32; 3] }
+
+impl<'a> CageSrc<'a> {
+    pub fn new(c: &'a Cage, mesh: &Mesh, n: usize) -> CageSrc<'a> {
+        let [x, y, z, w] = c.rot.map(|v| v as f64);
+        let ax = [
+            [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w)],
+            [2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w)],
+            [2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y)],
+        ];
+        CageSrc { c, ax, texel: texel_sizes(mesh, n), tint: hex(&c.tint) }
+    }
+    pub fn local_of(&self, p: [f64; 3]) -> D3 { self.local(p) }
+    fn local(&self, p: D3) -> D3 {
+        let d = [p[0] - self.c.center[0] as f64, p[1] - self.c.center[1] as f64, p[2] - self.c.center[2] as f64];
+        self.ax.map(|a| d[0] * a[0] + d[1] * a[1] + d[2] * a[2])
+    }
+    /// The layer at p on triangle t: the mask's finish, or the relief's height and slope, at the box's coverage.
+    pub fn at(&self, mesh: &Mesh, t: usize, p: V3) -> Texel {
+        let mut out = Texel::default();
+        let c = self.c;
+        let pd = p.map(|v| v as f64);
+        let a = cage_cover(c, self.local(pd)) as f32;
+        if a <= 0.0 { return out; }
+        if c.kind == "mask" {
+            out.color = Some((self.tint, a));
+            out.rough = Some((c.roughness * 255.0, a));
+            out.metal = Some((c.metallic * 255.0, a));
+            return out;
+        }
+        let hf = |q: D3| cage_height(c, self.local(q));
+        let (tv, bv) = mesh.tan[t];
+        let e = (c.pitch as f64 * 0.05).max(self.texel[t] * 0.5);
+        let slope = |d: V3| {
+            let s = |k: f64| [0, 1, 2].map(|j| pd[j] + k * e * d[j] as f64);
+            (hf(s(1.0)) - hf(s(-1.0))) / (2.0 * e)
+        };
+        let (gx, gy) = (slope(tv), slope(bv));
+        let k = 1.0 / (gx * gx + gy * gy + 1.0).sqrt();
+        out.normal = Some(([(-gx * k * 0.5 + 0.5) as f32 * 255.0, (-gy * k * 0.5 + 0.5) as f32 * 255.0, (k * 0.5 + 0.5) as f32 * 255.0], a));
+        let top = (c.depth.abs() as f64).max(1e-9);
+        out.height = Some((128.0 + 127.0 * (hf(pd) / top).clamp(-1.0, 1.0) as f32, a));
+        out
+    }
+}
+/// How much the cage covers a point in its frame, 0..1 (paint.ts `cageCover`).
+pub fn cage_cover(c: &Cage, q: D3) -> f64 {
+    let h = c.half.map(|v| v as f64);
+    let m = (h[0] - q[0].abs()).min(h[1] - q[1].abs()).min(h[2] - q[2].abs());
+    let v = if c.falloff > 0.0 { smooth01(m / c.falloff as f64) } else if m >= 0.0 { 1.0 } else { 0.0 };
+    if c.invert { 1.0 - v } else { v }
+}
+/// The cage relief's height at a point in its frame (paint.ts `cageHeight`).
+pub fn cage_height(c: &Cage, q: D3) -> f64 {
+    let h = c.half.map(|v| v as f64);
+    let l = if h[0] >= h[1] && h[0] >= h[2] { 0 } else if h[1] >= h[2] { 1 } else { 2 };
+    let (a, b) = ((l + 1) % 3, (l + 2) % 3);
+    let (pitch, width, depth) = (c.pitch as f64, (c.width as f64).max(0.01), c.depth as f64);
+    let band = |t: f64| profile_at(c.profile.as_deref(), (t - t.floor() - 0.5).abs() * 2.0 / width);
+    let u = q[l] / pitch;
+    if c.kind == "ribs" { return depth * band(u); }
+    let k = (std::f64::consts::PI * (h[a] + h[b]) / pitch).round().max(1.0);
+    let v = q[b].atan2(q[a]) / (2.0 * std::f64::consts::PI) * k;
+    depth * if c.kind == "flutes" { band(v) } else { band(u + v).max(band(u - v)) }
 }
 
 /// A panel's (or pad's) signed distance to its rounded outline, negative inside (paint.ts `panelSd`).

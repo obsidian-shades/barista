@@ -1,7 +1,7 @@
 import * as M from '@radix-ui/react-menubar';
 import type { ReactNode } from 'react';
 import {
-  clearRecent, clearSeams, clearSelection, cutSelection, deselectPaint, displayChoices, fillPaintSelection, flipSel, growPaintSelection, pickRefImage, setRefImage, invertPaintSelection, invertSelection,
+  clearRecent, clearSeams, clearSelection, cutSelection, deselectPaint, displayChoices, fillPaintSelection, flipSel, growPaintSelection, growGeometry, selectLinkedGeometry, selectFromBox, pickRefImage, setRefImage, invertPaintSelection, invertSelection,
   loadShape, openExport, openProject, openRecent, saveProject, selectAllPaint, setAskOnOpen, setDisplay, setTriangulate, pinSelected, unwrapSelected, pickFile, pickReplaceModel, redo, repack, rotateSel, selectAll, selectEdgeLoop, selectLinked,
   stitchSelection, undo, undoPaint, redoPaint, undoRig, redoRig, unwrap, useApp, viewOp, pointer, openAbout, openPrefs, openShortcuts, openAgent,
 } from '../store';
@@ -125,6 +125,10 @@ export function MenuBar() {
               <Item onSelect={invertPaintSelection} kbd="Ctrl+Shift+I">Invert</Item>
               <Item onSelect={() => growPaintSelection(4)} kbd="Ctrl+Shift+=">Grow</Item>
               <Item onSelect={() => growPaintSelection(-4)} kbd="Ctrl+Shift+-">Shrink</Item>
+              <Item onSelect={() => growGeometry(1)} kbd="Ctrl+=">More faces</Item>
+              <Item onSelect={() => growGeometry(-1)} kbd="Ctrl+-">Fewer faces</Item>
+              <Item onSelect={selectLinkedGeometry} kbd="Ctrl+L">Linked faces</Item>
+              <Item onSelect={() => selectFromBox()}>From box</Item>
             </>
           ) : (
             <>

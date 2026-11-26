@@ -20,7 +20,7 @@ import { poles } from '../polygeo';
 import { matcapTexture, studioShader, studioUniforms, THEME_BG } from '../shading';
 import { outNormals, ownPolygons, topoOfSoup } from '../polyedit';
 import { RefImage } from './RefImage';
-import { activeDecal, partGeo, partMenu, resetPartOffsets, setPartOffset, toggleMoveParts, viewOffset, assignMaterial, dragDecal, dropDecal, beginPaintEdit, finishDecalEdit, mirrorHover, modelDiagonal, moveSymPlane, paintHoverAt, shelfDrag, updateDecal, brushRadius, paintDrag, paintEnd, paintPress, painting, selectPaintOnModel, deselectPaint, deselectDecal, texSet, type PaintMods, clearSelection, contextMenu, kindOf, knifeClick, knifeHover, liveSel, pointer, sceneGrade, selectElems, selectLoop, setSceneHdri, endChain, selectBone, rigMenu, cancelRigPick, useApp, view3d, type Mode, type Part, type Scene, type SelOp, type ViewOp } from '../store';
+import { activeDecal, partGeo, partMenu, resetPartOffsets, setPartOffset, toggleMoveParts, viewOffset, assignMaterial, dragDecal, dropDecal, beginPaintEdit, finishDecalEdit, mirrorHover, modelDiagonal, moveSymPlane, paintHoverAt, shelfDrag, updateDecal, brushRadius, paintDrag, paintEnd, paintPress, painting, selectPaintOnModel, deselectPaint, deselectDecal, texSet, type PaintMods, clearSelection, contextMenu, kindOf, knifeClick, knifeHover, liveSel, pointer, sceneGrade, selectElems, selectLoop, setSceneHdri, endChain, selectBone, rigMenu, cancelRigPick, useApp, view3d, type Mode, type Part, type Scene, type SelOp, type ViewOp, editCage, cageAt, cageFromView, editPaintBox, selectGeometry, openRecent, pickFile } from '../store';
 import { setPaintRenderer } from '../gpupaint';
 import { topoOf, polygonsOf, trisOf, shadingNormals } from '../topo';
 import { polyContextMenu } from '../shell/PolyTools';
@@ -283,6 +283,7 @@ export function Viewport3D() {
           {rigWs && result && <RigBones />}
           {paintWs && <BrushCursor />}
           {paintWs && <DecalGizmo />}
+          {paintWs && <CageGizmo />}
           {paintWs && <DecalPreview />}
           {paintWs && <MirrorPreview />}
           {paintWs && <DrawnLine />}
@@ -619,29 +620,56 @@ function Navigation({ setBox, setLasso }: { setBox: (b: Box | null) => void; set
     };
     // Van Gogh's Marquee and Lasso on the model: drag a rectangle or a free shape; what's inside it on screen and seen
     // (not hidden behind other surface) is selected, texel by texel. A click without a drag deselects, as in Photoshop.
+    // Select Geometry and the Cage tool: a click takes the face (Mode) under it, a drag draws a box or lasso — whole
+    // faces for Select Geometry, a box round the surface inside the shape for the Cage tool (X-ray: through the model).
     const paintShape = (e: PointerEvent) => {
-      const tool = useApp.getState().paint.tool;
-      if (e.button !== 0 || e.ctrlKey || (tool !== 'marquee' && tool !== 'lasso') || !useApp.getState().result) return;
+      const st = useApp.getState(), tool = st.paint.tool, geo = tool === 'wand' || tool === 'cage';
+      if (e.button !== 0 || e.ctrlKey || (tool !== 'marquee' && tool !== 'lasso' && !geo) || !st.result) return;
+      if (geo && cageTc.current?.axis) return; // the box's gizmo has it
       const r = el.getBoundingClientRect(), x0 = e.clientX - r.left, y0 = e.clientY - r.top, mods: PaintMods = { shift: e.shiftKey, alt: e.altKey, ctrl: false };
+      const free = tool === 'lasso' || (geo && st.paint.shape === 'lasso');
       let pts: [number, number][] = [[x0, y0]];
       const move = (m: PointerEvent) => {
         const x = m.clientX - r.left, y = m.clientY - r.top;
-        pts = tool === 'marquee' ? [[x0, y0], [x, y0], [x, y], [x0, y]] : [...pts, [x, y]];
+        pts = free ? [...pts, [x, y]] : [[x0, y0], [x, y0], [x, y], [x0, y]];
         setLasso(pts);
       };
       const up = () => {
         removeEventListener('pointermove', move);
         removeEventListener('pointerup', up);
         setLasso(null);
+        const pick = geoPick.at;
+        geoPick.at = null;
         const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-        if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys) < 4) { if (!mods.shift && !mods.alt) deselectPaint(); return; }
-        const seen = depthOf(gl, scene, camera, r.width, r.height, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
-        const v = new THREE.Vector3();
-        selectPaintOnModel((x, y, z) => {
+        if (pts.length < 3 || Math.max(...xs) - Math.min(...xs) + Math.max(...ys) - Math.min(...ys) < 4) {
+          if (geo) { if (pick) { if (tool === 'wand') paintPress(pick.part, pick.tri, pick.point, pick.uv, mods); else cageAt(pick.part, pick.tri, mods); } return; }
+          if (!mods.shift && !mods.alt) deselectPaint();
+          return;
+        }
+        const xray = geo && useApp.getState().paint.xray;
+        const seen = xray ? () => true : depthOf(gl, scene, camera, r.width, r.height, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) });
+        const v = new THREE.Vector3(), keep = (x: number, y: number, z: number) => {
           v.set(x, y, z).project(camera);
           const sx = ((v.x + 1) / 2) * r.width, sy = ((1 - v.y) / 2) * r.height;
-          return v.z < 1 && inside(pts, sx, sy) && seen(sx, sy, v.z);
-        }, mods);
+          return v.z < 1 && v.z > -1 && inside(pts, sx, sy) && seen(sx, sy, v.z);
+        };
+        const now = useApp.getState();
+        if (tool === 'wand') {
+          // whole faces: a triangle is in when its middle is
+          const hits = new Map<number, number[]>();
+          now.parts.forEach((p, i) => {
+            const o = now.result?.parts[i]?.positions;
+            if (!p.visible || !o || !now.uvs[i]) return;
+            const ts: number[] = [];
+            for (let t = 0; t < o.length / 9; t++) if (keep((o[t * 9] + o[t * 9 + 3] + o[t * 9 + 6]) / 3, (o[t * 9 + 1] + o[t * 9 + 4] + o[t * 9 + 7]) / 3, (o[t * 9 + 2] + o[t * 9 + 5] + o[t * 9 + 8]) / 3)) ts.push(t);
+            if (ts.length) hits.set(i, ts);
+          });
+          selectGeometry(hits, mods);
+        } else if (tool === 'cage') {
+          // the box lies in the view's frame: its front is the shape drawn, its depth the surface found under it
+          const m = camera.matrixWorld.elements, ax = (k: number) => new THREE.Vector3(m[k], m[k + 1], m[k + 2]).normalize().toArray();
+          cageFromView(keep, [ax(0), ax(4), ax(8)], mods);
+        } else selectPaintOnModel(keep, mods);
       };
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
@@ -1010,7 +1038,7 @@ function PartMesh({ index, result, part, frame, mode, unfold, studio, wireframe,
     if (paint && !painting()) {
       const st = useApp.getState(), t = st.paint.tool;
       // the held material outlines what a click would put it on, as the Bucket / Wand outline what they'd take
-      if (t === 'bucket' || t === 'wand' || (t === 'picker' && st.paint.grab)) paintHoverAt(index, e.faceIndex ?? -1);
+      if (t === 'bucket' || t === 'wand' || t === 'cage' || (t === 'picker' && st.paint.grab)) paintHoverAt(index, e.faceIndex ?? -1);
       if (t === 'mirror') mirrorHover(index, e.faceIndex ?? -1, e.point.toArray());
     }
     if (!paint || e.buttons !== 1 || !e.uv || e.faceIndex == null) return;
@@ -1055,8 +1083,15 @@ function PartMesh({ index, result, part, frame, mode, unfold, studio, wireframe,
       }
     }
     if (!paint || e.button !== 0 || e.faceIndex == null || !e.uv || !uvReady || unfold !== 0) return;
+    // a press on the box gizmo's handle is the gizmo's alone (drei listens on the same element, so it can't be stopped)
+    if (cageTc.current?.axis) return;
     const tool = useApp.getState().paint.tool;
     if ((tool === 'marquee' || tool === 'lasso') && !e.ctrlKey) return; // the view draws the shape (Navigation)
+    if ((tool === 'wand' || tool === 'cage') && !e.ctrlKey) {
+      geoPick.at = { part: index, tri: e.faceIndex, point: e.point.toArray(), uv: [e.uv.x, e.uv.y] };
+      e.stopPropagation();
+      return;
+    }
     // A mark lands on the panel the artist sees. The material is double-sided, so a ray can otherwise hit the
     // inside of a slide through an opening and place a mark on a face that is never visible from here. Only when
     // placing: in edit mode a click picks the mark under it, which is what the same face shows.
@@ -1286,6 +1321,56 @@ function SymPlaneGizmo() {
   );
 }
 
+/** The active cage layer's box (Van Gogh's Box mask and wrapped reliefs): drawn through the model, with a move / turn /
+ *  scale gizmo (the layer's Move / Rotate / Scale buttons). A drag is one undo step and bakes the layer as it pauses. */
+const UNIT_BOX = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+/** Select Geometry / Cage clicks, held from the press on the model to the release (a drag draws a shape instead). */
+const geoPick: { at: { part: number; tri: number; point: [number, number, number]; uv: [number, number] } | null } = { at: null };
+/** The box gizmo's TransformControls: a press on one of its handles is the gizmo's. */
+const cageTc: { current: { axis: string | null } | null } = { current: null };
+function CageGizmo() {
+  const layerCage = useApp((s) => {
+    void s.paintPanel; void s.paintRev;
+    if (!s.parts[s.activePart] || !s.result) return null;
+    const t = texSet(s.activePart);
+    return t.layers[t.active]?.cage ?? null;
+  });
+  // the Cage tool's box has the handles while the tool is on; with another tool it is drawn unless a cage layer is active
+  const box = useApp((s) => s.paintBox), own = useApp((s) => s.paint.tool === 'cage') && box ? box : null;
+  const cage = own ?? layerCage ?? box, handles = !!own || (!!layerCage && cage === layerCage);
+  const mode = useApp((s) => s.cageMode);
+  const group = useMemo(() => new THREE.Group(), []);
+  const tc = cageTc, dragging = useRef(false);
+  useEffect(() => {
+    if (!cage || dragging.current) return;
+    group.position.set(...cage.center);
+    group.quaternion.set(...cage.rot);
+    group.scale.set(cage.half[0] * 2, cage.half[1] * 2, cage.half[2] * 2);
+  }, [cage, group]);
+  if (!cage) return null;
+  const frame = () => {
+    const p = group.position, q = group.quaternion, k = group.scale;
+    return { center: [p.x, p.y, p.z] as [number, number, number], rot: [q.x, q.y, q.z, q.w] as [number, number, number, number], half: [k.x, k.y, k.z].map((v) => Math.max(1e-4, Math.abs(v) / 2)) as [number, number, number] };
+  };
+  // a layer's box bakes as the drag pauses; the tool's box reselects once, on release
+  const sync = () => { if (!own) editCage(frame(), false); };
+  return (
+    <>
+      <primitive object={group}>
+        <lineSegments geometry={UNIT_BOX} renderOrder={6} raycast={() => null}>
+          <lineBasicMaterial color={SEL} depthTest={false} transparent opacity={0.9} />
+        </lineSegments>
+        <mesh renderOrder={5} raycast={() => null}>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshBasicMaterial color={SEL} transparent opacity={0.05} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+      </primitive>
+      {handles && <TransformControls ref={tc as never} object={group} mode={mode} space={mode === 'translate' ? 'world' : 'local'} size={0.85}
+        onMouseDown={() => { dragging.current = true; if (!own) beginPaintEdit(); }} onMouseUp={() => { dragging.current = false; if (own) editPaintBox(frame()); }} onObjectChange={sync} />}
+    </>
+  );
+}
+
 /** Mirror tool: the selected mark's mirrored copy where a click would put it — its outline (the rectangle for an image
  *  mark) laid on the surface as the gizmo lays it, solid on the spot symmetric to the mark, dashed anywhere else. */
 function MirrorPreview() {
@@ -1505,7 +1590,7 @@ function DecalGizmo() {
       removeEventListener('blur', release);
     };
   }, [gl, invalidate]);
-  if (!a || !d) { decalHandles.hit = null; decalHandles.start = null; return null; }
+  if (!a || !d || d.fitted) { decalHandles.hit = null; decalHandles.start = null; return null; }
   const f = decalFrame(d, modelDiagonal());
   const n = new THREE.Vector3(f.nx, f.ny, f.nz), ur = new THREE.Vector3(f.uxr, f.uyr, f.uzr), vr = new THREE.Vector3(f.vxr, f.vyr, f.vzr);
   const w = f.width, h = f.height;

@@ -2,7 +2,7 @@
 // tools/stickers.mjs) plus PNGs imported this session, and the Geometry tab's reliefs. A decal is an image and its aspect; Van Gogh projects it onto the model in the layer stack,
 // so it paints and exports like any other layer.
 import { decodeImage, slug, type MapPixels } from './materials';
-import { isLine, shapeHeight, slopeStep, type ReliefPixels, type Shape } from './paint';
+import { isLine, shapeHeight, slopeStep, type ReliefPixels, type Shape, cageBands, type CageKind } from './paint';
 
 export interface DecalAsset {
   id: string;
@@ -77,6 +77,24 @@ export function reliefSphere(sh: Shape, hw: number, hh: number, W: number, span 
   const k = span / Math.max(hw, hh), e = slopeStep(look, hw, hh), top = Math.max(look.depth, Math.abs(look.amount), 1e-9);
   const at = (x: number, y: number) => shapeHeight(look, x, y, hw * grow, hh * grow) ?? 0;
   return litBall(W, k, (x, y) => [at(x, y) / top, (at(x + e, y) - at(x - e, y)) / (2 * e), (at(x, y + e) - at(x, y - e)) / (2 * e)]);
+}
+
+/** The wrapped reliefs (cage layers, paint.ts `cageHeight`): solid, so they run on round a part. */
+export const CAGE_RELIEFS: [CageKind, string, string][] = [
+  ['ribs', 'Ribs', 'Bands right round a handle or barrel, across the box’s long axis: a box is placed round the selection (or the part); move, turn and scale it with its gizmo. Solid, so they close up round the back with no seam or stretch.'],
+  ['flutes', 'Flutes', 'Grooves along the box’s long axis, spaced by angle round it, as many as close up: fluted barrels, knobs, grips.'],
+  ['knurl', 'Knurl', 'Diamond knurling: the two crossed diagonally, cut in. Right round a knob, a bolt handle or a grip.'],
+];
+/** A wrapped relief on the lit ball: its bands along latitude (ribs), longitude (flutes) or both crossed. */
+const cageThumbs = new Map<CageKind, string>();
+export function cageSphere(kind: CageKind): string {
+  const hit = cageThumbs.get(kind);
+  if (hit || typeof document === 'undefined') return hit ?? '';
+  const knurl = kind === 'knurl', c = { kind, width: knurl ? 0.7 : 0.5, depth: knurl ? -1 : 1, profile: knurl ? 'v' as const : 'round' as const };
+  const p = knurl ? 0.16 : 0.24, d = 0.04, e = p * 0.05, at = (x: number, y: number) => cageBands(c, y / p, x / p) * d;
+  const url = litBall(120, 1, (x, y) => [at(x, y) / d, (at(x + e, y) - at(x - e, y)) / (2 * e), (at(x, y + e) - at(x, y - e)) / (2 * e)]);
+  cageThumbs.set(kind, url);
+  return url;
 }
 
 /** The shelf's lit ball, one look for every relief preview: the mark lies over the ball's front in the ball's own

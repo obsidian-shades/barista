@@ -33,7 +33,7 @@ const ZERO_MOVE: MoveRange = { x: [0, 0], y: [0, 0], z: [0, 0] };
 const ZERO_ROT: NonNullable<Bone['limit']> = { x: [0, 0], y: [0, 0], z: [0, 0] };
 
 /** A symmetric 3×3's eigenvectors (Jacobi), biggest first. Deterministic: each vector's largest part is positive. */
-function eigenSym(c: number[][]): { val: number[]; vec: V3[] } {
+export function eigenSym(c: number[][]): { val: number[]; vec: V3[] } {
   const a = c.map((r) => r.slice()), v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
   for (let sweep = 0; sweep < 24; sweep++) {
     let off = 0;
