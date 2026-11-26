@@ -96,15 +96,66 @@ fn shape(body: String) -> Result<Vec<f32>, String> {
     core_shapes::get(&body).ok_or(format!("no shape called {body}"))
 }
 
-/// The project Windows started the app with (a double-clicked `.barista`: tauri.conf.json `fileAssociations`).
+/// The purchased libraries Vite leaves out of dist (the material pack, 4.3 GB, and the DECALmachine reliefs) and the
+/// core set's maps (git-ignored, so a build from a fresh checkout has none): an NSIS installer holds 2 GB, and
+/// frontendDist is embedded in the exe, so the app reads every `/assets/…` file dist lacks from a folder on disk.
+/// That folder: $BARISTA_PUBLIC, else the main checkout's `public/` (build.rs: beside git's common dir, so a build in a
+/// worktree still finds the libraries).
+fn library() -> std::path::PathBuf {
+    std::env::var_os("BARISTA_PUBLIC").map(Into::into).unwrap_or_else(|| env!("BARISTA_LIBRARY").into())
+}
+
+/// The webview asks for `/assets/materials/pack/…` as the browser editor does; when the embedded dist has no such file
+/// (Tauri answers its index.html instead) the answer comes from disk (same URLs everywhere: index.json, saved projects,
+/// the export's ExportReq).
+fn from_disk(dir: &std::path::Path, path: &str, res: &mut tauri::http::Response<std::borrow::Cow<'static, [u8]>>) {
+    use tauri::http::{header::CONTENT_TYPE, HeaderValue, StatusCode};
+    let fallback = res.headers().get(CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"text/html")) && !path.ends_with(".html");
+    if !path.starts_with("/assets/") || !fallback { return; }
+    // ponytail: no percent-decoding; no file under public/assets has a space or a %
+    let file = (!path.contains("..")).then(|| dir.join(path.trim_start_matches('/'))).and_then(|f| std::fs::read(f).ok());
+    let Some(bytes) = file else { *res.status_mut() = StatusCode::NOT_FOUND; *res.body_mut() = (&[][..]).into(); return };
+    let mime = match path.rsplit('.').next() { Some("jpg" | "jpeg") => "image/jpeg", Some("png") => "image/png", Some("json") => "application/json", Some("svg") => "image/svg+xml", _ => "application/octet-stream" };
+    res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(mime));
+    *res.status_mut() = StatusCode::OK;
+    *res.body_mut() = bytes.into();
+}
+
+/// A `.barista` among a launch's arguments (Explorer passes the double-clicked file after the exe), made absolute.
+fn project_arg(args: Vec<String>, cwd: &str) -> Option<String> {
+    let p = args.into_iter().skip(1).find(|a| a.to_lowercase().ends_with(".barista"))?;
+    Some(std::path::Path::new(cwd).join(p).display().to_string())
+}
+
+/// The project this run was launched with, handed to the editor once it has loaded (App.tsx opens it).
+static LAUNCH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 #[tauri::command]
-fn launch_file() -> Option<String> {
-    std::env::args().skip(1).find(|a| a.to_lowercase().ends_with(".barista"))
+fn launch_path() -> Option<String> {
+    LAUNCH.lock().ok()?.take()
 }
 
 fn main() {
+    // the engine's texture export reads the same `/…` URLs from $BARISTA_PUBLIC (engine/src/texture/mod.rs `public_dir`)
+    let dir = library();
+    std::env::set_var("BARISTA_PUBLIC", &dir);
+    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+    *LAUNCH.lock().unwrap() = project_arg(std::env::args().collect(), &cwd);
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape, launch_file])
+        // a second launch (another double-clicked project) opens its file in this window instead of a second app
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            use tauri::{Emitter, Manager};
+            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
+            if let Some(p) = project_arg(args, &cwd) { let _ = app.emit("open-project", p); }
+        }))
+        .setup(move |app| {
+            let config = app.config().app.windows[0].clone();
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+                .on_web_resource_request(move |req, res| from_disk(&dir, req.uri().path(), res))
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![launch_path, unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape])
         .run(tauri::generate_context!())
         .expect("couldn't start Barista");
 }

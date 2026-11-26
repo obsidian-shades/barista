@@ -6,39 +6,19 @@ UI follows espresso-level-designer (`../espresso-level-designer`): Photoshop/Spe
 ## Commands
 - `pnpm server` (Rust engine on :3000, API only) + `pnpm dev` (the editor, only ever at :5173; proxies /api) · `pnpm test` (cargo tests, a few s) · `pnpm build`
 - `pnpm app` the desktop app (Tauri 2, `src-tauri/`: starts Vite, engine in-process as commands named after the routes; `api.ts` uses
-  `invoke` inside it, `fetch` in a browser) · `pnpm app:build` the installer (per user, no admin; it registers `.barista`, so a
-  double-click starts the app with the path and `launch_file` hands it to `openDropped`). Browser testing still goes through `pnpm server` + :5173.
+  `invoke` inside it, `fetch` in a browser) · `pnpm app:build` the installer. Browser testing still goes through `pnpm server` + :5173.
+  The material pack (4.3 GB) and the DECALmachine reliefs are not in the installer (Tauri embeds dist in the exe; NSIS holds 2 GB):
+  the app reads them from a folder on disk, `$BARISTA_PUBLIC`, else the main checkout's `public/` (`src-tauri/build.rs`:
+  beside git's common dir, so a build in a worktree finds it too). `src-tauri/src/main.rs` `from_disk` answers every `/assets/…`
+  request the embedded dist lacks from there (the pack, the reliefs, and the core set's git-ignored maps; same URLs as the
+  browser, so `materials.ts` / `decals.ts` and saved projects are unchanged) and sets `$BARISTA_PUBLIC` for the in-process
+  engine's export (`public_dir`).
+  The installer associates `.barista` with the app (`bundle.fileAssociations`; the thumbs DLL's ShellEx key sits beside it):
+  a double-clicked project is the launch argument, which App.tsx asks for (`launch_path`) and opens through `openDropped`
+  (so an unsaved document asks first); a second launch hands its file to the running window (tauri-plugin-single-instance,
+  event `open-project`) and exits.
 - `npx tsc --noEmit -p .` for the frontend. UI changes: verify in the browser at :5173. The user runs both servers in their own Terminal
   tabs ("engine", "editor"): restart the engine tab after engine changes rather than starting preview servers of your own.
-- `pnpm mcp` (the stdio MCP server) · `pnpm mcp:check` (bridge health) · `pnpm barista <cmd> [json]` (one command from a
-  shell). The agent bridge lives in `vite.config.ts` and only exists while `pnpm dev` serves the editor at :5173.
-
-## AI agents (MCP) (`src/agent.ts`, `tools/barista-mcp.mjs`, `vite.config.ts`)
-Barista's editor can be driven by a local agent through MCP: `vite.config.ts`'s `barista-agent-bridge` plugin holds a
-Server-Sent-Events stream to the page (`src/agent.ts`, started in `main.tsx` when DEV, `?agent=0` opts out), takes
-`POST /__barista/call {cmd, args, timeout_ms}` and returns the page's `POST /__barista/result`; `/__barista/health` says
-how many editors are attached. Dev-only, localhost, never in a build or installer; it is deliberately powerful (`eval`).
-`tools/barista-mcp.mjs` is a dependency-free stdio MCP server (initialize / tools/list / tools/call / resources/read,
-newline JSON-RPC, logs on stderr), mapping `barista_*` tools to editor commands; `.mcp.json` at the repo root registers
-it. `tools/barista-cli.mjs` calls the same bridge from a shell (`status`, `preview --out`, `apply_stack --file`, …).
-The editor half owns the commands: `status` / `parts` / `part_info` (bounds, layers, masks), `open_project` (prompt-free
-`openProjectPath`, ignores a newer autosave) / `save_project`, `set_workspace` / `set_active_part` / `set_visibility` /
-`set_params` / `set_scene` (HDRI preset, background, shadow, Lift…), `materials` / `decals` (shelf search),
-`apply_stack` (replace the fills / solids / generators / bevels of a part in one bake, keep paint + decals; `keepNames`
-keeps a named fill with its mask; `mask` selects triangles by world centroid ranges and/or `normal` + `minDot`),
-`add_layer` / `update_layer` (`channels` resets that layer's px before re-baking, so a decal switched to relief-only
-stops inking) / `remove_layer` / `move_layer`, `add_decal` (center+normal+up or triangle; shape/relief/image), `bake`,
-`preview` and `export`. `src/matview.ts`'s `previewShot` is the agent/hero renderer: it loads `PAINT_HDRI` itself
-(`ensurePaintEnv`) so a preview works whatever the scene's picked HDRI is, fits the camera to the box in its own frame
-(a long thin gun fills the width), and draws a shadow floor; `materialOf` now carries `emissiveMap` + `emissiveIntensity`
-from a set's `Emissive` channel, so emissive paint previews too. `exportTextures(to?, out?)` takes an explicit folder
-(the engine's `ExportReq.out`, no rfd dialog) and returns `{dir, files}`; `setExportTarget` + `exportTextures` cover
-generic / unreal / unity-hdrp / unity-urp / blender / gltf. `apply_stack` uses `applyGrab`-style direct paint writes:
-`bakeFill` / `generate` / `bakeBevel` / `bakeDecal` / `bakeShape` / `bakeRelief`, then `composite(ts)` and
-`refreshPaint()` (the store's panel/unsaved tick). UI: Help › AI agents (MCP)… (`shell/AgentDialog.tsx`, store
-`agentOpen` / `agentClients` / `agentLast`) shows the bridge state and a copyable `.mcp.json`; the status bar shows an
-`MCP` pill while attached. Check: `node tools/barista-mcp.mjs --check`, `node tools/agent.check.mjs` (protocol + command
-surface), then a real pass with `pnpm barista`. Docs: `docs/agents.md`.
 
 ## How the unwrap works (engine/src)
 UVs are always computed on the real mesh's own triangles, never projected from a proxy (that smears triangles across seams).
@@ -240,16 +220,6 @@ named `{base}` on those maps. It used to write a full, mostly empty set per part
   which stay exactly the island, since a seam can run through a quad. In Poly Doc, Select Linked grows over connected mesh
   (`wholeMesh`), the fourth mode is Part (a click takes the whole part; same `'island'` slot, so every face tool takes it), and the UV keys, menus and right-click menu are off; export first unwraps parts Poly Doc changed.
 
-## Shell (`src/shell/`)
-With no model open the work area is the start screen (`Start.tsx`: Open model / Open project, recent files, the test
-shapes), not a workspace of tools with nothing to act on. Edge / UV / Unwrap menus and the islands / stretch status
-are UV Magician's only; the status bar's triangle count is the file's own in every workspace. Help › Keyboard
-shortcuts (? or F1) and Edit › Preferences (autosave interval `autosaveMin`, 0 = off; default paint resolution and
-workspace; ask on open; triangulate) share About's frame (`AboutDialog.tsx`, store `aboutOpen`: true / 'keys' /
-'prefs'); a new key belongs in its `SHEETS`. The workspace tabs carry a green dot once that stage is done (every
-part unwrapped, something painted, bones). The status bar says when unsaved work was last autosaved (`autoAt`).
-An options bar's closing hint takes the width that is left.
-
 ## Poly Doc (second workspace: `src/panels/PolyDoc.tsx`, `src/shell/PolyTools.tsx`, `src/polygeo.ts`, `src/health.ts`)
 Square workspace tabs under the menu bar (`src/shell/AppTabs.tsx`, Photoshop/Affinity's persona switch): Poly Doc | UV Magician | Van Gogh | Geppetto (`workspace` in the store), with the current file and its edited dot on the right.
 Poly Doc is a manual inspect-and-fix tool, never automatic, and isolated from the unwrap: it reads the mesh alone (no UVs, no stretch)
@@ -318,8 +288,8 @@ Layout (Photoshop / espresso-level-designer): options bar on top (`PolyOptionsBa
 amount, Limited Dissolve angle, Relax rounds, `fixNote`), tool strip on the left (`PolyToolStrip`, `shell/PolyTools.tsx`:
 line glyphs in Spectrum's stroke weight, grouped clean up / shape / edge loops; a click runs the tool and makes it `docTool`; dimmed
 until the selection fits), the panel on the right for looking only. Panel order: Health (verdict + rules grouped broken / bake / craft,
-`healthVerdict`; the counts are faces, the rows keep the rules' own order from part to part; under them Open edges and
-Recalculate outside from `polygeo.meshCheck` — the other mesh checks are Health's Broken rules, one list with one count), Polygons (census, low/high poles = inside vertices below/above the regular valence
+`healthVerdict`), Mesh Check (non-manifold edges and vertices, flipped faces, inside-out closed shells, zero-area / duplicate faces,
+open edges: `polygeo.meshCheck`, each selectable), Polygons (census, low/high poles = inside vertices below/above the regular valence
 for the part's dominant polygon kind — 4 for quads, 6 for triangles — `polygeo.poles`, dots on the model) and one line of topology
 (`meshTopology`: shells, closed, genus, χ, borders).
 Even Out (strip, was Relax; `polygeo.relax`): smart Laplacian: inside vertices toward their polygon-edge neighbours' middle, put back
@@ -482,8 +452,8 @@ slope is never sampled finer than half a texel of the triangle (`texelSize` / `t
 `ReliefPreview`; a grip (`GRIP_PATTERNS`) is a texture there, its pattern over the whole ball like the material balls, never its panel's outline (Border only: a square). Every relief preview is one lit ball (`litBall`); the imported DECALmachine reliefs get theirs drawn from their own normal / height / mask maps (`reliefThumb`, in the background, one at a time; a trim strip fitted by its short side and repeated along its length), never the pack's own `decal.png` render. Each starts 30% of the
 model tall (`DecalAsset.size`). **Map reliefs** (`DecalAsset.relief`, the Geometry tab): a decal carrying its own normal /
 ao_curv_height / masks maps instead of a shape — DECALmachine's decals, imported by
-`node tools/dm-decals.mjs "<DECALmachine assets>"` into `public/assets/geometry/decalmachine` (git-ignored, personal use: the pack is not
-redistributable) and loaded beside the built-in shelf (`public/assets/geometry/decalmachine/index.json`, optional). `bakeRelief` samples the
+`node tools/dm-decals.mjs "<DECALmachine assets>"` into `public/assets/geometry/decalmachine` (git-ignored: the user's licensed copy, never committed;
+the desktop app reads it from disk, see Commands) and loaded beside the built-in shelf (`public/assets/geometry/decalmachine/index.json`, optional). `bakeRelief` samples the
 mark's normal map into the triangle's tangent frame and its height (blue) under the mask (red) as coverage, so it writes
 Normal and Height and lays down no ink: the material under it stays. `Decal.reliefNormal` / `reliefHeight` are its two
 settings (1 = as authored). Engine: `Src::Relief` / `ReliefFrame::at`, pinned to the editor's numbers by
@@ -555,9 +525,6 @@ the part (texture view). Generators (smart masks: Edge Wear, Dirt, Occlusion) ar
 from the bake (`generate`: band from the edge distance, AO, value noise for grunge, amount / softness threshold, the
 selection at creation as `clip`); their settings sit above the layer list and make the layer again live. Brush / Eraser on a
 fill, decal, generator or bevel paint its mask (`maskPainted`, the same `stampDab` stamps as paint: scatter and jitter too), never its pixels, so wear erased by hand stays off when it regenerates.
-The dock's third tab is **Bake** (store tab id `maps`: mesh maps, high poly, generators, the way into Export). The
-shelf leads with starred materials (right-click a tile, the ★ chip) and the twelve used last (`materials.ts`
-`shelfMemory`, localStorage `matFav` / `matRecent`). The colour wheel starts folded; Flow is in the options bar only.
 Materials/Decals: `src/materials.ts` loads the 4,981-material purchased pack (`public/assets/materials/pack`) as the
 shelf; the 50-set `public/assets/materials/core` core is only a fallback when the pack is missing. Clicking a shelf tile adds a
 tri-planar fill layer. The shelf's **Blend over paint** (store `paint.fillBlend`, `setFillBlend`) is the Base Color blend
@@ -614,7 +581,7 @@ follows the pointer as `.matghost`, Esc cancels, a press that doesn't move stays
 the Tauri window takes on Windows; the 3D view raycasts the screen point itself (`shelfDragOver` / `shelfDrop`, `Picker`).
 Decal tiles drag the same way (`decalDragOver` / `decalDrop`): over a face turned toward the camera the mark's frame shows
 where it lands at the next mark's size and rotation (`DecalPreview`), and letting go places it (`dropDecal`, Decal tool on). A purchased 4,981-material Blender pack is
-installed locally at `public/assets/materials/pack` (git-ignored, excluded from `dist`): `tools/extract-pack.ps1` runs
+installed locally at `public/assets/materials/pack` (git-ignored, left out of `dist`: the desktop app reads it from disk, see Commands): `tools/extract-pack.ps1` runs
 `blender-extract.py` over the `.blend` files into `D:\barista-pack-raw` (marked assets only, with their catalog; the
 full name from the maps' file stem when Blender cut it; DirectX normals where an unmuted "Normal Inverter" group sits on
 the way, flipped to GL at build; the Mapping scale as `scale`, a new fill's tiling; constant Principled inputs as 4 px
