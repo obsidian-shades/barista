@@ -7,6 +7,11 @@ UI follows espresso-level-designer (`../espresso-level-designer`): Photoshop/Spe
 - `pnpm server` (Rust engine on :3000, API only) + `pnpm dev` (the editor, only ever at :5173; proxies /api) · `pnpm test` (cargo tests, a few s) · `pnpm build`
 - `pnpm app` the desktop app (Tauri 2, `src-tauri/`: starts Vite, engine in-process as commands named after the routes; `api.ts` uses
   `invoke` inside it, `fetch` in a browser) · `pnpm app:build` the installer. Browser testing still goes through `pnpm server` + :5173.
+  The material pack (4.3 GB) and the DECALmachine reliefs are not in the installer (Tauri embeds dist in the exe; NSIS holds 2 GB):
+  the app reads them from a folder on disk, `$BARISTA_PUBLIC`, else the `public/` of the checkout it was built from (build from
+  the main checkout, or set it). `src-tauri/src/main.rs` `from_disk` answers the webview's `/assets/materials/pack/…` and
+  `/assets/geometry/decalmachine/…` from there (same URLs as the browser, so `materials.ts` / `decals.ts` and saved projects are
+  unchanged) and sets `$BARISTA_PUBLIC` for the in-process engine's export (`public_dir`).
 - `npx tsc --noEmit -p .` for the frontend. UI changes: verify in the browser at :5173. The user runs both servers in their own Terminal
   tabs ("engine", "editor"): restart the engine tab after engine changes rather than starting preview servers of your own.
 
@@ -442,8 +447,8 @@ slope is never sampled finer than half a texel of the triangle (`texelSize` / `t
 `ReliefPreview`; a grip (`GRIP_PATTERNS`) is a texture there, its pattern over the whole ball like the material balls, never its panel's outline (Border only: a square). Every relief preview is one lit ball (`litBall`); the imported DECALmachine reliefs get theirs drawn from their own normal / height / mask maps (`reliefThumb`, in the background, one at a time; a trim strip fitted by its short side and repeated along its length), never the pack's own `decal.png` render. Each starts 30% of the
 model tall (`DecalAsset.size`). **Map reliefs** (`DecalAsset.relief`, the Geometry tab): a decal carrying its own normal /
 ao_curv_height / masks maps instead of a shape — DECALmachine's decals, imported by
-`node tools/dm-decals.mjs "<DECALmachine assets>"` into `public/assets/geometry/decalmachine` (git-ignored, personal use: the pack is not
-redistributable) and loaded beside the built-in shelf (`public/assets/geometry/decalmachine/index.json`, optional). `bakeRelief` samples the
+`node tools/dm-decals.mjs "<DECALmachine assets>"` into `public/assets/geometry/decalmachine` (git-ignored: the user's licensed copy, never committed;
+the desktop app reads it from disk, see Commands) and loaded beside the built-in shelf (`public/assets/geometry/decalmachine/index.json`, optional). `bakeRelief` samples the
 mark's normal map into the triangle's tangent frame and its height (blue) under the mask (red) as coverage, so it writes
 Normal and Height and lays down no ink: the material under it stays. `Decal.reliefNormal` / `reliefHeight` are its two
 settings (1 = as authored). Engine: `Src::Relief` / `ReliefFrame::at`, pinned to the editor's numbers by
@@ -571,7 +576,7 @@ follows the pointer as `.matghost`, Esc cancels, a press that doesn't move stays
 the Tauri window takes on Windows; the 3D view raycasts the screen point itself (`shelfDragOver` / `shelfDrop`, `Picker`).
 Decal tiles drag the same way (`decalDragOver` / `decalDrop`): over a face turned toward the camera the mark's frame shows
 where it lands at the next mark's size and rotation (`DecalPreview`), and letting go places it (`dropDecal`, Decal tool on). A purchased 4,981-material Blender pack is
-installed locally at `public/assets/materials/pack` (git-ignored, excluded from `dist`): `tools/extract-pack.ps1` runs
+installed locally at `public/assets/materials/pack` (git-ignored, left out of `dist`: the desktop app reads it from disk, see Commands): `tools/extract-pack.ps1` runs
 `blender-extract.py` over the `.blend` files into `D:\barista-pack-raw` (marked assets only, with their catalog; the
 full name from the maps' file stem when Blender cut it; DirectX normals where an unmuted "Normal Inverter" group sits on
 the way, flipped to GL at build; the Mapping scale as `scale`, a new fill's tiling; constant Principled inputs as 4 px

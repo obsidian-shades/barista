@@ -7,8 +7,8 @@
 //
 //   node tools/dm-decals.mjs "C:\path\to\Blender – DECALmachine v2.16.1\assets"
 //
-// The assets are DECALmachine's, not Barista's: the output folder is git-ignored (like public/assets/materials/pack) and
-// stays a local, personal-use import. The DECALmachine licence does not allow redistributing its assets.
+// The assets are the user's licensed DECALmachine copy: the output folder is git-ignored (like public/assets/materials/pack),
+// never committed; the desktop app reads it from disk (src-tauri/src/main.rs `from_disk`).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,6 +72,6 @@ for (const [dir, slug, prefix, category, size, notes] of kinds) {
 }
 writeFileSync(join(OUT, 'index.json'), JSON.stringify({
   version: 1, source: 'DECALmachine 2.16.1 (imported locally)',
-  license: 'DECALmachine assets: personal use, not redistributable', decals,
+  license: 'DECALmachine assets: the user's licensed copy', decals,
 }, null, 1));
 console.log(`wrote ${decals.length} relief decals to ${OUT}`);

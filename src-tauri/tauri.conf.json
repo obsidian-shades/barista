@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Barista", "width": 1600, "height": 1000, "minWidth": 1024, "minHeight": 640, "maximized": true }],
+    "windows": [{ "create": false, "label": "main", "title": "Barista", "width": 1600, "height": 1000, "minWidth": 1024, "minHeight": 640, "maximized": true }],
     "security": { "csp": null }
   },
   "bundle": {
