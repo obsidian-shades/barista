@@ -96,24 +96,26 @@ fn shape(body: String) -> Result<Vec<f32>, String> {
     core_shapes::get(&body).ok_or(format!("no shape called {body}"))
 }
 
-/// The purchased libraries Vite leaves out of dist (the material pack, 4.3 GB, and the DECALmachine reliefs): an NSIS
-/// installer holds 2 GB, and frontendDist is embedded in the exe, so the app reads them from a folder on disk instead.
-const ON_DISK: [&str; 2] = ["/assets/materials/pack/", "/assets/geometry/decalmachine/"];
-
-/// That folder: $BARISTA_PUBLIC, else the `public/` of the checkout this app was built from.
+/// The purchased libraries Vite leaves out of dist (the material pack, 4.3 GB, and the DECALmachine reliefs) and the
+/// core set's maps (git-ignored, so a build from a fresh checkout has none): an NSIS installer holds 2 GB, and
+/// frontendDist is embedded in the exe, so the app reads every `/assets/…` file dist lacks from a folder on disk.
+/// That folder: $BARISTA_PUBLIC, else the main checkout's `public/` (build.rs: beside git's common dir, so a build in a
+/// worktree still finds the libraries).
 fn library() -> std::path::PathBuf {
-    std::env::var_os("BARISTA_PUBLIC").map(Into::into).unwrap_or_else(|| concat!(env!("CARGO_MANIFEST_DIR"), "/../public").into())
+    std::env::var_os("BARISTA_PUBLIC").map(Into::into).unwrap_or_else(|| env!("BARISTA_LIBRARY").into())
 }
 
-/// The webview asks for `/assets/materials/pack/…` as the browser editor does; the embedded dist has no such file, so
-/// the answer comes from disk (same URLs everywhere: index.json, saved projects, the export's ExportReq).
+/// The webview asks for `/assets/materials/pack/…` as the browser editor does; when the embedded dist has no such file
+/// (Tauri answers its index.html instead) the answer comes from disk (same URLs everywhere: index.json, saved projects,
+/// the export's ExportReq).
 fn from_disk(dir: &std::path::Path, path: &str, res: &mut tauri::http::Response<std::borrow::Cow<'static, [u8]>>) {
     use tauri::http::{header::CONTENT_TYPE, HeaderValue, StatusCode};
-    if !ON_DISK.iter().any(|p| path.starts_with(p)) { return; }
-    // ponytail: no percent-decoding; the pack's files are hashes and the reliefs' ids have no spaces
+    let fallback = res.headers().get(CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"text/html")) && !path.ends_with(".html");
+    if !path.starts_with("/assets/") || !fallback { return; }
+    // ponytail: no percent-decoding; no file under public/assets has a space or a %
     let file = (!path.contains("..")).then(|| dir.join(path.trim_start_matches('/'))).and_then(|f| std::fs::read(f).ok());
     let Some(bytes) = file else { *res.status_mut() = StatusCode::NOT_FOUND; *res.body_mut() = (&[][..]).into(); return };
-    let mime = match path.rsplit('.').next() { Some("jpg" | "jpeg") => "image/jpeg", Some("png") => "image/png", Some("json") => "application/json", _ => "application/octet-stream" };
+    let mime = match path.rsplit('.').next() { Some("jpg" | "jpeg") => "image/jpeg", Some("png") => "image/png", Some("json") => "application/json", Some("svg") => "image/svg+xml", _ => "application/octet-stream" };
     res.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(mime));
     *res.status_mut() = StatusCode::OK;
     *res.body_mut() = bytes.into();

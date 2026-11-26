@@ -8,10 +8,11 @@ UI follows espresso-level-designer (`../espresso-level-designer`): Photoshop/Spe
 - `pnpm app` the desktop app (Tauri 2, `src-tauri/`: starts Vite, engine in-process as commands named after the routes; `api.ts` uses
   `invoke` inside it, `fetch` in a browser) · `pnpm app:build` the installer. Browser testing still goes through `pnpm server` + :5173.
   The material pack (4.3 GB) and the DECALmachine reliefs are not in the installer (Tauri embeds dist in the exe; NSIS holds 2 GB):
-  the app reads them from a folder on disk, `$BARISTA_PUBLIC`, else the `public/` of the checkout it was built from (build from
-  the main checkout, or set it). `src-tauri/src/main.rs` `from_disk` answers the webview's `/assets/materials/pack/…` and
-  `/assets/geometry/decalmachine/…` from there (same URLs as the browser, so `materials.ts` / `decals.ts` and saved projects are
-  unchanged) and sets `$BARISTA_PUBLIC` for the in-process engine's export (`public_dir`).
+  the app reads them from a folder on disk, `$BARISTA_PUBLIC`, else the main checkout's `public/` (`src-tauri/build.rs`:
+  beside git's common dir, so a build in a worktree finds it too). `src-tauri/src/main.rs` `from_disk` answers every `/assets/…`
+  request the embedded dist lacks from there (the pack, the reliefs, and the core set's git-ignored maps; same URLs as the
+  browser, so `materials.ts` / `decals.ts` and saved projects are unchanged) and sets `$BARISTA_PUBLIC` for the in-process
+  engine's export (`public_dir`).
   The installer associates `.barista` with the app (`bundle.fileAssociations`; the thumbs DLL's ShellEx key sits beside it):
   a double-clicked project is the launch argument, which App.tsx asks for (`launch_path`) and opens through `openDropped`
   (so an unsaved document asks first); a second launch hands its file to the running window (tauri-plugin-single-instance,
