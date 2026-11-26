@@ -26,7 +26,6 @@ export interface BrushShape {
   pressureFlow: boolean;
 }
 export interface BrushPreset extends BrushShape { id: string; name: string; builtin?: boolean }
-export const BRUSH_SHAPE_KEYS: (keyof BrushShape)[] = ['size', 'flow', 'hardness', 'tip', 'alpha', 'angle', 'roundness', 'scatter', 'sizeJitter', 'flowJitter', 'spacing', 'pressureSize', 'pressureFlow'];
 /** Every alpha is a ready brush: the menu shows all of them, with the procedural presets above. */
 export const alphaBrushes = (list: AlphaInfo[]): BrushPreset[] => list.map((a) => ({
   ...BRUSH_DEFAULTS, id: `alpha-${a.id}`, name: a.name, builtin: true, alpha: a.id, size: 6, flow: 1, hardness: 1, spacing: 0.12,
@@ -34,13 +33,6 @@ export const alphaBrushes = (list: AlphaInfo[]): BrushPreset[] => list.map((a) =
 
 /** The starting brush (what a new session paints with): a middle round brush that builds up in passes. */
 export const BRUSH_DEFAULTS: BrushShape = { size: 3, flow: 0.6, hardness: 0.5, tip: 'round', angle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, spacing: 0.125, pressureSize: true, pressureFlow: true };
-export const BRUSH_TIPS: { id: BrushTip; name: string; hint: string }[] = [
-  { id: 'round', name: 'Round', hint: 'A soft or hard disc: the every-day brush' },
-  { id: 'square', name: 'Square', hint: 'A square silhouette for blocky marks and chipped edges' },
-  { id: 'chalk', name: 'Chalk', hint: 'A grainy disc that breaks up like dry media' },
-  { id: 'spray', name: 'Spray', hint: 'Speckles inside the radius, for stipple and overspray' },
-  { id: 'ring', name: 'Ring', hint: 'A hollow circle, for outlines and beads' },
-];
 
 /** The presets the modal opens with. Sizes are shares of the model, so they read the same on any asset. */
 const preset = (id: string, name: string, over: Partial<BrushShape>): BrushPreset => ({ ...BRUSH_DEFAULTS, id, name, builtin: true, ...over });
@@ -131,25 +123,4 @@ export function drawBrushIcon(canvas: HTMLCanvasElement, s: BrushShape, color: s
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   drawDab(ctx, w / 2, h / 2, Math.min(w, h) * 0.34, s, color, 1);
-}
-
-/** A short stroke through the whole brush, for the modal's preview: pressure eases in and out, so the pressure
- *  switches show what they do, and the dabs sit at the chosen spacing. */
-export function drawBrushPreview(canvas: HTMLCanvasElement, s: BrushShape, color: string) {
-  const dpr = Math.min(2, globalThis.devicePixelRatio || 1), w = canvas.clientWidth || 420, h = canvas.clientHeight || 76;
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  const base = Math.min(h * 0.3, 7 + Math.log2(Math.max(1, s.size) + 1) * 2.6);
-  // a 1% spacing would be thousands of dabs across the strip: the preview shows the look, not the exact count
-  const x0 = base + 6, x1 = w - base - 6, n = Math.max(2, Math.min(600, Math.ceil((x1 - x0) / Math.max(1.5, spacingStep(base, s.spacing) * 0.55))));
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, x = x0 + (x1 - x0) * t, y = h / 2 + Math.sin(t * Math.PI * 2.1) * h * 0.2;
-    const press = 0.25 + 0.75 * Math.sin(Math.PI * t);
-    const r = s.pressureSize ? base * (0.3 + 0.7 * press) : base;
-    const a = (s.pressureFlow ? 0.35 + 0.65 * press : 1) * s.flow;
-    drawDab(ctx, x, y, r, s, color, a);
-  }
 }

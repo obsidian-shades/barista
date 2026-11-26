@@ -1,8 +1,9 @@
 // Van Gogh's colour panel, Affinity's / Krita's: a hue ring round a triangle whose tip is the pure hue and whose other
 // corners are white and black (HSV: the tip–white edge is brightness 1, the black corner brightness 0). Drag the ring
-// for hue, the triangle for saturation and brightness. Below: the swatch, the eyedropper, H S L, hex, and Flow.
+// for hue, the triangle for saturation and brightness. Below: the swatch, the eyedropper, H S L and hex.
 import { useEffect, useRef, useState } from 'react';
 import { setColorOpen, setPaint, useApp } from '../store';
+import { hexOf, rgbOf } from '../ui/ColorPick';
 import { ICON, Icon } from '../ui/Icon';
 
 const SIZE = 160, RING = 14;
@@ -18,8 +19,6 @@ export function rgbToHsv(r: number, g: number, b: number): Hsv {
   if (d) h = max === r / 255 ? ((g - b) / 255 / d) % 6 : max === g / 255 ? (b - r) / 255 / d + 2 : (r - g) / 255 / d + 4;
   return [(h * 60 + 360) % 360, max ? d / max : 0, max];
 }
-const hexOf = (rgb: number[]) => `#${rgb.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
-const rgbOf = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)) as [number, number, number];
 /** H (°), S and L (%) as Affinity reads them out. */
 function hsl([r, g, b]: number[]) {
   const max = Math.max(r, g, b) / 255, min = Math.min(r, g, b) / 255, l = (max + min) / 2, d = max - min;
@@ -39,7 +38,7 @@ function weights(t: [number, number][], [x, y]: [number, number]) {
 }
 
 export function ColorWheel() {
-  const color = useApp((s) => s.paint.color), flow = useApp((s) => s.paint.flow), tool = useApp((s) => s.paint.tool), open = useApp((s) => s.colorOpen);
+  const color = useApp((s) => s.paint.color), tool = useApp((s) => s.paint.tool), open = useApp((s) => s.colorOpen);
   // the hue is kept here too: a grey has none, and dragging to grey shouldn't throw the ring back to red
   const [hsv, setHsv] = useState<Hsv>(() => rgbToHsv(...rgbOf(color)));
   const [hex, setHex] = useState(color);
@@ -125,10 +124,6 @@ export function ColorWheel() {
           <span className="num">H: {H}<br />S: {S}<br />L: {L}</span>
           {hexField}
         </div>
-        <label className="cwflow" title="How much each dab lays down; strokes build up">Flow
-          <input type="range" min={0.05} max={1} step={0.05} value={flow} onChange={(e) => setPaint({ flow: +e.target.value })} />
-          <span className="num">{Math.round(flow * 100)} %</span>
-        </label>
       </>}
     </div>
   );

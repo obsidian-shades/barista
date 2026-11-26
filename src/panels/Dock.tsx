@@ -6,9 +6,9 @@ import { CHANNELS, type Channel, type Shown } from '../paint';
 import { Icon } from '../ui/Icon';
 import { partShot } from '../matview';
 import {
-  alignSeamsSel, averageScalesSel, circleBoundarySel, clearSeams, clearSymPlane, copyShapeSel, editSymPlane, mergeSel, normalizeSel, offsetBoundarySel, orientSel, orientWorldSel,
-  pasteShapeSel, pickPaintChannel, pickPaintPart, rectifySel, selectAll, selectFlipped, selectMirror, selectPart, partsMenu, clearAllSeams, selectSide, selectSimilar, selectZeroArea,
-  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, toggleEmissive, toggleUser, toggleOpacity, setChannelLook, shuffleSel, sortSel, stackSel, stretchSel, straightenSel, symmetrizeSel, texSet,
+  alignSeamsSel, averageScalesSel, clearSeams, clearSymPlane, editSymPlane, mergeSel, normalizeSel, offsetBoundarySel, orientSel, orientWorldSel,
+  pickPaintChannel, pickPaintPart, rectifySel, selectAll, selectFlipped, selectMirror, selectPart, partsMenu, clearAllSeams, selectSide, selectSimilar, selectZeroArea,
+  setAfterAlign, setAfterPack, setParams, setPartTextured, setPartVisible, setPbr, toggleEmissive, toggleUser, toggleOpacity, setChannelLook, stackSel, straightenSel, symmetrizeSel, texSet,
   unwrap, useApp,
 } from '../store';
 
@@ -25,19 +25,14 @@ function UnwrapSettings() {
   const params = useApp((s) => s.params), busy = useApp((s) => !!s.busy);
   const align = useApp((s) => s.afterAlign), pack = useApp((s) => s.afterPack);
   return (
+    <>
     <div className="settings">
       <label title="Edges bending more than this always become seams (a cube's 90° edges, a cylinder's rims).">Sharp edges
         <span><Field disabled={busy} min={1} max={180} step={5} value={params.sharp} aria-label="Sharp edge angle" onCommit={(v) => setParams({ sharp: v })} />°</span></label>
       <label title="An island stretching less than this is kept as is, without trying to split it.">Stretch tolerance
         <span><Field disabled={busy} min={0.5} max={50} step={1} value={+(params.tol * 100).toFixed(2)} aria-label="Stretch tolerance" onCommit={(v) => setParams({ tol: v / 100 })} />%</span></label>
-      <label title="What a seam costs against stretch. Higher: fewer, longer islands that stretch more. Lower: more islands, less stretch.">Seam cost
-        <span><Field disabled={busy} min={0} max={5} step={0.05} value={params.seam_weight} aria-label="Seam cost" onCommit={(v) => setParams({ seam_weight: Math.max(0, v) })} /></span></label>
       <label className="toggle" title="Hang islands off each other along shared edges wherever they fit without overlapping: a cube becomes its cross.">
         <input type="checkbox" disabled={busy} checked={params.join} onChange={(e) => setParams({ join: e.target.checked })} />Join into nets</label>
-      <label title="How far the atlas may break a net up again. A net saves seams but spends its own bounding box; one that fills under half of it (a band folding back across itself) wastes more texture than the seam is worth. 0 keeps every net, 1 breaks every net that packs better apart.">Atlas over nets
-        <span><Field disabled={busy} min={0} max={1} step={0.1} value={params.atlas} aria-label="Atlas over nets" onCommit={(v) => setParams({ atlas: Math.min(1, Math.max(0, v)) })} /></span></label>
-      <label title="Texture size of surface nothing can see (inside a well, a face pressed against another part), against the rest. 100% gives it the same as everything else; 50% gives it half a side, and the visible surface gets the room.">Hidden surface
-        <span><Field disabled={busy} min={5} max={100} step={10} value={Math.round((params.unseen ?? 0.5) * 100)} aria-label="Hidden surface texture size" onCommit={(v) => setParams({ unseen: Math.min(1, Math.max(0.05, v / 100)) })} />%</span></label>
       <label className="toggle" title="Pack every part into one shared UV square. Off: each part gets its own square.">
         <input type="checkbox" disabled={busy} checked={params.one_atlas} onChange={(e) => setParams({ one_atlas: e.target.checked })} />One atlas</label>
       <label className="toggle" title="After a Cut, Stitch or Unwrap Selection: turn the islands it made so their straight edges run along U or V.">
@@ -45,6 +40,18 @@ function UnwrapSettings() {
       <label className="toggle" title="After a Cut, Stitch or Unwrap Selection: pack the part's islands again to fill the square.">
         <input type="checkbox" checked={pack} onChange={(e) => setAfterPack(e.target.checked)} />Auto-pack after edits</label>
     </div>
+    <details className="tsec-details">
+      <summary className="tsec"><span className="caps"><Icon name="chevron" size={11} className="chev" />Advanced</span><span className="hint">seams, nets, hidden surface</span></summary>
+      <div className="settings">
+      <label title="What a seam costs against stretch. Higher: fewer, longer islands that stretch more. Lower: more islands, less stretch.">Seam cost
+        <span><Field disabled={busy} min={0} max={5} step={0.05} value={params.seam_weight} aria-label="Seam cost" onCommit={(v) => setParams({ seam_weight: Math.max(0, v) })} /></span></label>
+      <label title="How far the atlas may break a net up again. A net saves seams but spends its own bounding box; one that fills under half of it (a band folding back across itself) wastes more texture than the seam is worth. 0 keeps every net, 1 breaks every net that packs better apart.">Atlas over nets
+        <span><Field disabled={busy} min={0} max={1} step={0.1} value={params.atlas} aria-label="Atlas over nets" onCommit={(v) => setParams({ atlas: Math.min(1, Math.max(0, v)) })} /></span></label>
+      <label title="Texture size of surface nothing can see (inside a well, a face pressed against another part), against the rest. 100% gives it the same as everything else; 50% gives it half a side, and the visible surface gets the room.">Hidden surface
+        <span><Field disabled={busy} min={5} max={100} step={10} value={Math.round((params.unseen ?? 0.5) * 100)} aria-label="Hidden surface texture size" onCommit={(v) => setParams({ unseen: Math.min(1, Math.max(0.05, v / 100)) })} />%</span></label>
+      </div>
+    </details>
+    </>
   );
 }
 
@@ -177,7 +184,7 @@ const NAMES: Record<Shown, string> = { ...Object.fromEntries(Object.entries(CHAN
  *  alignment and transform commands live in the island task bar over the view; this dock keeps the long tail. */
 function UVTools() {
   const n = useApp((s) => s.selected.length), loading = useApp((s) => !!s.loading), has = useApp((s) => !!s.result && !s.loading);
-  const hasShape = useApp((s) => !!s.shapeClipboard), manual = useApp((s) => !!s.parts[s.activePart]?.manual);
+  const manual = useApp((s) => !!s.parts[s.activePart]?.manual);
   const [worldAxis, setWorldAxis] = useState<'auto' | 'x' | 'y' | 'z'>('auto'), [uvAxis, setUvAxis] = useState<0 | 1>(0);
   const plane = useApp((s) => s.symPlane);
   const b = (label: string, title: string, run: () => void, off = n === 0 || loading) => <button key={label} disabled={off} title={title} onClick={run}>{label}</button>;
@@ -203,17 +210,11 @@ function UVTools() {
           {b('Align Axis', 'Turn each island so its strongest straight edge direction follows U or V', straightenSel)}
           {b('Orient', 'Turn each island’s longest axis along U', orientSel)}
           {b('Orient World', 'Turn each island so world up points up in UV', orientWorldSel)}
-          {b('Sort', 'Order selected islands left to right by their 3D X position', sortSel, n < 2)}
           {b('Same scale', 'Average Island Scales: one texel density for all the selected islands', averageScalesSel)}
           {b('Merge', 'Weld selected UV corners within 0.0001 UV units', mergeSel)}
-          {b('Circle', 'Circularize the selected island boundary loops', circleBoundarySel)}
           {b('Offset', 'Expand selected island borders by 0.005 UV units', () => offsetBoundarySel(0.005))}
           {b('Align Seams', 'Bring UV copies of shared 3D vertices together across selected islands', alignSeamsSel)}
-          {b('Stretch', 'Match selected island widths while preserving each height', stretchSel)}
           {b('Stack', 'Stack selected islands that have matching 3D size and triangle count', stackSel)}
-          {b('Shuffle', 'Randomly exchange the positions of selected islands', shuffleSel, n < 2)}
-          {b('Copy', 'Copy the first selected island UV shape', copyShapeSel)}
-          {b('Paste', 'Paste the copied shape onto matching selected islands, preserving their bounds', pasteShapeSel, n === 0 || !hasShape)}
         </div>
       </>)}
       {section('Symmetrize', '', <>

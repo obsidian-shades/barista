@@ -4,16 +4,17 @@
 // a bone that never moves. Everything is a guess laid out for the artist to nudge: nothing here is a simulation.
 import * as THREE from 'three';
 import { freshName, rollFor, weldCorners, type Bone, type MoveRange, type V3 } from './rig.ts';
+import { add, cross, dot, len, sub } from './quality.ts';
 
 export type Motion = 'free' | 'hinge' | 'slide' | 'press' | 'fixed';
 export interface AutoPart { name: string; positions: ArrayLike<number> }
-export interface AutoRigOptions {
+interface AutoRigOptions {
   /** Give fixed details their own (locked) bone instead of binding them to the parent's. */
   details?: boolean;
   /** Read slide / press / hinge from shape and name; false lays a free bone for every part. */
   motion?: boolean;
 }
-export interface AutoRigResult { bones: Bone[]; partBone: number[] }
+interface AutoRigResult { bones: Bone[]; partBone: number[] }
 /** A bone fitted to one part: where its joint goes, which way it runs, and how it may move. */
 export interface Fit {
   motion: Motion;
@@ -25,12 +26,7 @@ export interface Fit {
 }
 
 const V = (x: number, y: number, z: number): V3 => [x, y, z];
-const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
-const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a: V3, k: number): V3 => [a[0] * k, a[1] * k, a[2] * k];
-const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a: V3): V3 => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
 const dist = (a: V3, b: V3) => len(sub(a, b));
 const ZERO_MOVE: MoveRange = { x: [0, 0], y: [0, 0], z: [0, 0] };

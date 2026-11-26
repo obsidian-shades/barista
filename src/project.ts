@@ -15,7 +15,7 @@ import type { Part, State } from './store';
 import { migrateBones } from './rig.ts';
 import { env, modelShot } from './matview.ts';
 
-export const PROJECT_VERSION = 2;
+const PROJECT_VERSION = 2;
 
 /** A Blob, not one buffer: Gun_Low's 105 MB as a single array failed to allocate ("Array buffer allocation failed"). */
 export function encodePack(json: string, blobs: [string, Uint8Array][]): Blob {
@@ -115,8 +115,8 @@ type Doc = {
 /** An imported material, its maps given by blob name instead of the session's blob: URL. */
 export interface SavedMaterial { asset: Omit<MaterialAsset, 'maps' | 'thumb'>; maps: Partial<Record<MapKind, string>> }
 /** An imported decal: its picture given by blob name. */
-export interface SavedDecal { asset: Omit<DecalAsset, 'file'>; file: string }
-export interface SavedAssets {
+interface SavedDecal { asset: Omit<DecalAsset, 'file'>; file: string }
+interface SavedAssets {
   materials?: SavedMaterial[];
   decals?: SavedDecal[];
   /** A .hdr/.exr loaded from disk: the map itself, not just its name. */
@@ -146,7 +146,7 @@ export interface SaveSnapshot {
   warnings: string[];
 }
 
-export interface DocOpts {
+interface DocOpts {
   /** True when blob `id`'s content is already in the file under this key: the bytes are kept, so a mutable array (the
    *  hand-edited UVs) doesn't have to be copied at the snapshot's tick. */
   reuse?: (id: string, key: string) => boolean;
@@ -306,7 +306,7 @@ async function readUrl(url: string, warnings: string[]): Promise<Uint8Array> {
 }
 
 /** Imported assets a project brought with it, as bytes: the store turns them back into blob: URLs and shelf entries. */
-export interface LoadedAssets {
+interface LoadedAssets {
   materials: { asset: Omit<MaterialAsset, 'maps'>; maps: Partial<Record<MapKind, Uint8Array>> }[];
   decals: { asset: DecalAsset; file: Uint8Array | null }[];
   hdri: { bytes: Uint8Array; name: string } | null;

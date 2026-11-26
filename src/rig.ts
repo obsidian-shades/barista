@@ -48,7 +48,7 @@ export interface Bone {
 /** A bone's pose: rotation in degrees about its own X / Y / Z, translation in model units along its own X / Y / Z
  *  (Blender's local location), and the legacy piston slide along Y. */
 export interface PoseBone { rot: V3; slide: number; loc?: V3 }
-export const REST: PoseBone = { rot: [0, 0, 0], slide: 0, loc: [0, 0, 0] };
+const REST: PoseBone = { rot: [0, 0, 0], slide: 0, loc: [0, 0, 0] };
 
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
@@ -131,7 +131,7 @@ export function clampPose(b: Bone, p: PoseBone): PoseBone {
   return { rot, loc, slide };
 }
 /** The pose as a matrix in the bone's rest frame. */
-export function localMatrix(p: PoseBone): THREE.Matrix4 {
+function localMatrix(p: PoseBone): THREE.Matrix4 {
   const l = p.loc ?? [0, 0, 0];
   return new THREE.Matrix4().compose(
     new THREE.Vector3(l[0], l[1] + p.slide, l[2]),

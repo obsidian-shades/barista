@@ -15,9 +15,9 @@ import { bake, occlusion } from './bake';
 import { resetLight } from './matview';
 import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeHighNormal, highMesh, autoCage, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
 import { gpuBegin, gpuDab, gpuFinish, gpuTake } from './gpupaint';
-import { FILL_CHANNELS, loadMaterialLibrary, mapUrl, materialFromFiles, materialPixels, thumbUrl, type MaterialAsset, type MaterialPixels } from './materials';
+import { FILL_CHANNELS, loadMaterialLibrary, noteMaterialUsed, mapUrl, materialFromFiles, materialPixels, thumbUrl, type MaterialAsset, type MaterialPixels } from './materials';
 import { decalFromFile, decalPixels, decalUrl, loadDecalLibrary, reliefPixels, type DecalAsset } from './decals';
-import { BRUSH_DEFAULTS, spacingStep, type BrushPreset } from './brush';
+import { spacingStep, type BrushPreset } from './brush';
 import { newMaterialId, readSmartMaterials, writeSmartMaterials, type SavedMaterial } from './smartmaterials';
 import { alphaPixels, loadAlphas, type AlphaInfo } from './brushAlphas';
 import { Box3, Quaternion, Vector3 } from 'three';
@@ -26,6 +26,7 @@ import { autoRig as buildAutoRig, boneDistance, fitPart, looseUnits, namedMotion
 import { addLoops, carryUVs, cleanVerts, flipFaces, recalcOutside, surfaceGap, nearestTriangles, connect as connectPolys, gridFill, knifeOn, loopCut, loopOf, members, merge as mergeVerts, meshCheck, moveOnSurface, poles, relax, rotateEdge, shapeLoop, slide, subdivide, surfaceOf, type Done, type Geo, type KnifePoint, type Sel as SoupSel } from './polygeo';
 
 export type Mode = 'checker' | 'stretch' | 'islands';
+export const sizeLabel = (n: number) => (n >= 1024 ? `${n / 1024}K` : `${n}`);
 export const TEXTURE_RESOLUTIONS = [64, 128, 256, 512, 1024, 2048, 4096, 8192] as const;
 export const setUvMap = (uvMap: UVMap) => set({ uvMap });
 /** The paint resolution, and the reference map's. Existing sets are resized on next use (`paint.setOf`), so this only
@@ -35,11 +36,11 @@ export const setTextureResolution = (textureResolution: number) => { set({ textu
 export type SelectMode = 'vert' | 'edge' | 'face' | 'island';
 /** Blender's edit-mode selection on one part: vertex, edge and face (triangle) ids of its output (`topoOf`), kept
  *  consistent with each other. `of`: the output positions it was made on. */
-export interface CompSel { part: number; of: number[]; verts: Set<number>; edges: Set<number>; faces: Set<number> }
+interface CompSel { part: number; of: number[]; verts: Set<number>; edges: Set<number>; faces: Set<number> }
 /** A menu row: an action, or (`kind`) a section heading or a line of information (`tone`: 0 green … 1 red; `title`: its tooltip).
  *  `on` marks the current choice, in a pie or a list. */
 export interface MenuItem { label: string; run: () => void; kbd?: string; off?: boolean; kind?: 'head' | 'info'; tone?: number; title?: string; on?: boolean }
-export type UvScope = 'part' | 'all';
+type UvScope = 'part' | 'all';
 
 /** The 3D view's lighting and overlays. An environment map brings its own grade (see HDRI_PRESETS);
  *  choosing None puts the workspace lights back. */
@@ -92,7 +93,7 @@ export interface Scene {
   valley: number;
 }
 
-export interface HdriPreset {
+interface HdriPreset {
   label: string;
   url: string;
   rotation: number;
@@ -116,7 +117,7 @@ export const HDRI_PRESETS = {
   venice_sunset: { label: 'Venice sunset', url: '/assets/hdri/venice_sunset_1k.hdr', rotation: deg(59), strength: 0.58, blur: 0.16, exposure: 0.92, ambient: 0.16, key: 0.4, sky: '#ffd2a8', ground: '#3a2a22', keyColor: '#ffd8b0' },
   dikhololo_night: { label: 'Night sky', url: '/assets/hdri/dikhololo_night_1k.hdr', rotation: deg(-149), strength: 1.85, blur: 0.2, exposure: 1.3, ambient: 0.32, key: 0.6, sky: '#c9d4e6', ground: '#12151c', keyColor: '#d5e2ff' },
 } as const satisfies Record<string, HdriPreset>;
-export type HdriId = keyof typeof HDRI_PRESETS;
+type HdriId = keyof typeof HDRI_PRESETS;
 
 const CUSTOM_GRADE: Omit<HdriPreset, 'label' | 'url'> = { rotation: 0, strength: 0.85, blur: 0.45, exposure: 1, ambient: 0.22, key: 0.6, sky: '#f3efe8', ground: '#2c2824', keyColor: '#fff4e8' };
 /** Fill colours for the current map. Presets carry their own; a loaded file uses a neutral studio. */
@@ -157,13 +158,13 @@ export interface Part {
 /** An undo step: the UVs, and the result (Stitch makes two islands one). */
 interface Snap { uvs: Float32Array[]; result: Output | null }
 /** A mirror plane the artist drew in the 3D view: a point on it and its normal, in world units. */
-export interface SymPlane { c: [number, number, number]; n: [number, number, number] }
+interface SymPlane { c: [number, number, number]; n: [number, number, number] }
 /** Placing the mirror plane with the 3D gizmo: its mode, and the plane to go back to if it's cancelled. */
-export interface SymEdit { mode: 'translate' | 'rotate'; before: SymPlane | null }
+interface SymEdit { mode: 'translate' | 'rotate'; before: SymPlane | null }
 interface PartSnap { parts: Part[]; uvs: Float32Array[]; result: Output | null; csel: CompSel | null; activePart: number; uvScope: UvScope; past: Snap[]; future: Snap[] }
 
 /** File › Export: a texture set, or a model. */
-export type ExportKind = 'textures' | 'model';
+type ExportKind = 'textures' | 'model';
 /** Which parts an export writes. */
 export type ExportScope = 'visible' | 'selected' | 'all';
 /** The model-only formats: one binary FBX, one glTF binary, or a ZIP of one OBJ per part. */
@@ -319,7 +320,16 @@ export interface State {
   /** Where the brush chip was when the menu opened: the menu is anchored under it, like Photoshop's picker. */
   brushAnchor: { x: number; y: number } | null;
   /** Help › About: the credits dialog (the CC0 brush stamps, among others). */
-  aboutOpen: boolean;
+  /** Help's dialogs share one frame: About, the shortcut sheet, Preferences. */
+  aboutOpen: boolean | 'keys' | 'prefs';
+  /** Help › AI agents: the MCP bridge instructions and live connection state. */
+  agentOpen: boolean;
+  /** How many MCP/agent clients the dev bridge has attached, and the last command it served. */
+  agentClients: number;
+  agentLast: string | null;
+  /** Minutes between autosaves (0 = off; Preferences, localStorage), and when the last one was written. */
+  autosaveMin: number;
+  autoAt: number | null;
   /** The user's saved brushes (localStorage `brushPresets`); the built-in ones live in brush.ts. */
   brushPresets: BrushPreset[];
   smartMaterials: SavedMaterial[];
@@ -410,14 +420,14 @@ export type Workspace = 'uv' | 'doc' | 'paint' | 'rig' | 'render';
 /** Geppetto's tools: pick parts and bones (Add bone works on the part picked), draw extra bones on the model. */
 export type RigTool = 'select' | 'bone';
 /** The bones, and per part which bone each soup triangle follows (-1: none). */
-export interface Rig { bones: Bone[]; bind: (Int32Array | undefined)[] }
+interface Rig { bones: Bone[]; bind: (Int32Array | undefined)[] }
 export type PaintTool = 'marquee' | 'lasso' | 'wand' | 'decal' | 'mirror' | 'brush' | 'erase' | 'bucket' | 'picker';
 /** What the Eyedropper takes: the material layers of the part it clicks (fills, solids, generators, bevels — not
  *  decals or hand paint), or the base colour / roughness / metallic under the pointer. */
-export type PickMode = 'material' | 'color';
+type PickMode = 'material' | 'color';
 /** A material stack held on the cursor: the source part's material layers as settings (the pixels are baked again on
  *  every target), with the name and picture the cursor shows. */
-export interface MaterialGrab {
+interface MaterialGrab {
   from: number;
   fromName: string;
   /** The top fill's material name, or its layer's name for a solid. */
@@ -434,9 +444,9 @@ export type GrabbedLayer = Pick<PaintLayer, 'name' | 'visible' | 'opacity' | 'bl
  *  placement, so a click meant to move a mark can never leave another one behind. */
 /** Decal tool: Select (pick and move marks), Place (the next click puts the armed mark), Draw (a drag lays a groove
  *  or scratch along the stroke). */
-export type DecalMode = 'edit' | 'place' | 'draw';
+type DecalMode = 'edit' | 'place' | 'draw';
 export type FillBy = 'face' | 'surface' | 'island' | 'material' | 'part';
-export type DocView = 'wire' | 'smooth' | 'health' | 'faces';
+type DocView = 'wire' | 'smooth' | 'health' | 'faces';
 interface DocMove { part: number; verts: number[]; base: Geo; normals?: Float32Array; marked: number[]; mouse: [number, number] | null; pivot: [number, number, number]; axis: 0 | 1 | 2 | null; snap: (p: [number, number, number]) => [number, number, number]; reselect: { faces?: number[]; verts?: number[]; edges?: [number, number][] }; moved: boolean }
 /** The 3D view's camera, for tools that turn mouse movement into world movement: a screen delta (px) at a point's depth. */
 export const view3d: {
@@ -459,7 +469,7 @@ const keepStr = (key: string, v: string) => { try { localStorage.setItem(key, v)
 export const setDockWidth = (w: number) => { const dockWidth = Math.round(Math.min(420, Math.max(260, w))); set({ dockWidth }); keep('dockWidth', dockWidth); };
 export const setColorOpen = (colorOpen: boolean) => { set({ colorOpen }); keep('colorOpen', +colorOpen); };
 export const setViewSplit = (f: number) => { const viewSplit = Math.min(0.8, Math.max(0.2, f)); set({ viewSplit }); keep('viewSplit', viewSplit); };
-export interface RigStep { rig: Rig; pose: PoseBone[] }
+interface RigStep { rig: Rig; pose: PoseBone[] }
 /** Da Vinci's settings: degrees a second (0 holds still), open / close on and its tween in seconds, the rim lights'
  *  colour and strength, the key, the backdrop and the floor shadow; the cinematic look (bloom, depth of field, film
  *  grain, atmosphere, handheld roll, a 2.39 frame) and the still's long edge in pixels (0 = the view as it is). */
@@ -490,10 +500,10 @@ export const useApp = create<State>(() => ({
   rev: 0, past: [], future: [], partsPast: [], partsFuture: [], selected: [], selectMode: 'face', csel: null, viewReq: { view: '3d', op: 'all', n: 0 }, menu: null, boxArmed: false, xform: null, liveUnwrap: true, afterAlign: saved('afterAlign', 1, 0, 1) === 1, afterPack: saved('afterPack', 1, 0, 1) === 1, pins: {}, shapeClipboard: null, mode: 'checker', textureResolution: 1024, uvMap: 'checker', recentColors: [],
   scene: { background: '#111111', ...WORK_LIGHT, hdriUrl: null, hdriId: '', hdriName: '', hdriBackground: false, hdriStrength: 1, hdriRotation: 0, hdriBlur: 0, wireframe: false, showEdges: true, showVertices: true, showSeams: true, showGrid: false, showAxes: false,
     lighting: 'studio', matcap: 'clay', bg: 'theme', backface: false, outline: false, specular: true, xray: false, xrayAlpha: 0.5, shadow: false, shadowAmount: 0.4, paintShadow: true, paintLift: 0.4, cavity: false, cavityType: 'both', cavityDistance: 0.2, ridge: 1, valley: 1 }, unfold: 0,
-  busy: null, saving: null, error: null, server: 'unknown', shapes: [], loading: null, workspace: savedWorkspace(), triangulate: false, fixNote: null, docView: 'wire', docColor: 'single', showPoles: false, dockWidth: saved('dockWidth', 300, 260, 420), colorOpen: saved('colorOpen', 1, 0, 1) === 1, viewSplit: saved('viewSplit', 0.55, 0.2, 0.8), docTool: null, uvTool: null, rig: { bones: [], bind: [] }, rigSel: -1, rigTool: 'select', rigMode: 'edit', pose: [], rigChain: null, rigEnd: 'body', rigGizmo: 'move', rigGizmoOn: false, rigPick: null, rigView: 'bones', rigPast: [], rigFuture: [], show: { spin: 30, open: true, tween: 0.9, rim: '#ffffff', rimPower: 1, key: 1, bg: '#050506', floor: false, cine: true, dust: false, dof: 0, bloom: 0, grain: 0.15, exposure: 0, handheld: false, letterbox: false, still: 3840 }, showPlay: true, showRec: null, project: null, saved: true, recent: [], docOpts: { slide: 0.25, angle: 5, relax: 30 }, slideBorders: true, docMove: null, docKnife: null, partOffset: {}, moveParts: false, moveOnSurface: true,
+  busy: null, saving: null, error: null, server: 'unknown', shapes: [], loading: null, workspace: savedWorkspace(), triangulate: false, fixNote: null, docView: 'wire', docColor: 'single', showPoles: false, dockWidth: saved('dockWidth', 300, 260, 420), colorOpen: saved('colorOpen', 0, 0, 1) === 1, viewSplit: saved('viewSplit', 0.55, 0.2, 0.8), docTool: null, uvTool: null, rig: { bones: [], bind: [] }, rigSel: -1, rigTool: 'select', rigMode: 'edit', pose: [], rigChain: null, rigEnd: 'body', rigGizmo: 'move', rigGizmoOn: false, rigPick: null, rigView: 'bones', rigPast: [], rigFuture: [], show: { spin: 30, open: true, tween: 0.9, rim: '#ffffff', rimPower: 1, key: 1, bg: '#050506', floor: false, cine: true, dust: false, dof: 0, bloom: 0, grain: 0.15, exposure: 0, handheld: false, letterbox: false, still: 3840 }, showPlay: true, showRec: null, project: null, saved: true, recent: [], docOpts: { slide: 0.25, angle: 5, relax: 30 }, slideBorders: true, docMove: null, docKnife: null, partOffset: {}, moveParts: false, moveOnSurface: true,
   paint: { tool: 'brush', pickMode: 'material' as PickMode, grab: null, color: '#c0392b', rough: 0.5, metal: 0, on: { color: true, emissive: false, rough: false, metal: false, normal: false, height: false, user: false, opacity: false }, size: 3, flow: 0.6, hardness: 0.5, tip: 'round' as BrushTip, tipAngle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, radial: 1, radialAxis: 1, spacing: 0.125, pressureSize: true, pressureFlow: true, by: 'island' as FillBy, angle: 30, decalMode: 'edit' as DecalMode, decalSel: true,  decalAsset: '', decalTint: '#ffffff', decalSize: 14, decalRotation: 0, fillBlend: 'normal' as BlendMode }, paintChannel: 'material', paintRev: 0, paintPanel: 0, paintLive: 0, lightRev: 0, layerPick: [], stackView: 'layers', paintAO: true, highRay: 0.02, highCage: null, linkSets: false, refImage: null,
   materials: [], materialsLoading: false, materialsError: null, decals: [], decalsLoading: false, decalsError: null, paintTab: 'layers', assetTab: 'materials', texturePreset: 'generic', exportSize: saved('exportSize', 4096, 256, 16384),
-  brushOpen: false, brushAnchor: null, aboutOpen: false, brushPresets: readBrushPresets(), smartMaterials: readSmartMaterials(), alphas: [],
+  brushOpen: false, brushAnchor: null, aboutOpen: false, agentOpen: false, agentClients: 0, agentLast: null, autosaveMin: saved('autosaveMin', 2, 0, 30), autoAt: null, brushPresets: readBrushPresets(), smartMaterials: readSmartMaterials(), alphas: [],
   exportOpen: false, exportKind: savedStr('exportKind', 'textures', ['textures', 'model'] as const), exportModel: savedStr('exportModel', 'fbx', ['fbx', 'glb', 'obj'] as const),
   exportScope: savedStr('exportScope', 'visible', ['visible', 'selected', 'all'] as const), exportFbx: saved('exportFbx', 0, 0, 1) === 1, exportGlb: saved('exportGlb', 0, 0, 1) === 1, exportShowcase: saved('exportShowcase', 1, 0, 1) === 1, exportPadding: saved('exportPadding', 0, 0, 512), exportMaps: readExportMaps(),
   paintHover: null, mirrorAim: null, drawLine: null, ask: null, askOnOpen: saved('askOnOpen', 1, 0, 1) === 1, openOpts: savedOpen(),
@@ -888,6 +898,8 @@ const loadFile = (file: File, o: OpenOpts) => task(`${o.unwrap ? 'Unwrapping' : 
   set((s) => ({ params: { ...s.params, one_atlas: o.one_atlas, join: o.join, sharp: o.sharp } }));
   showWorkspace(o.workspace, false);
   set({ loading: { phase: 'read', total: 0, complete: 0, active: file.name, done: [] }, source: file.name });
+  // reading a big FBX holds the page: let the Open dialog close and the status line paint first
+  await new Promise((r) => setTimeout(r, 30));
   const { parts: imported, unit } = await readParts(file);
   if (me !== latest) return;
   const parts = imported.map((p) => ({ ...p, seams: [], marked: [], solved: [], visible: true, textured: true }));
@@ -914,7 +926,7 @@ export const setParams = (p: Partial<Params>) => {
 
 /** The model's middle, where a new plane goes (arrays, no THREE in the store). */
 let centreOf: { r: unknown; c: [number, number, number] } | null = null;
-export const modelCentre = (): [number, number, number] => {
+const modelCentre = (): [number, number, number] => {
   const r = get().result;
   if (centreOf?.r === r) return centreOf.c;
   const c = boxCentre((r?.parts ?? []).map((p) => p.positions));
@@ -985,7 +997,7 @@ export function pickReplaceModel() {
  *  are unwrapped again (the mesh changed); a matched part's binding comes across per triangle (each new triangle follows
  *  the bone of the old triangle nearest it: a rigid part stays on its bone, a skinned one keeps its split), so the rig
  *  still moves the new mesh. */
-export const replaceModel = (file: File) => task(`Replacing the model with ${file.name}…`, async () => {
+const replaceModel = (file: File) => task(`Replacing the model with ${file.name}…`, async () => {
   const s = get();
   if (!s.parts.length) return void (await openFile(file));
   const { parts: imported } = await readParts(file);
@@ -1162,7 +1174,7 @@ async function runSave(job: SaveJob, full = false): Promise<string | null> {
     }
     // a file that couldn't be read is worth saying, but the project saved: its layer's pixels are in the file
     if (job.snap.warnings.length) set({ notice: job.snap.warnings[0] });
-    if (job.how === 'auto') return done.path;
+    if (job.how === 'auto') { set({ autoAt: Date.now() }); return done.path; }
     const now = get(), was = job.snap.stamp;
     // edits made while the file was being written stay unsaved
     const same = now.parts === was.parts && now.uvs === was.uvs && now.result === was.result && now.uvRev === was.uvRev
@@ -1183,11 +1195,17 @@ let restoring = false;
  *  autosave newer than the file (a crash, or a window closed unsaved) is offered first; opened, it stands for the
  *  project (`as`), unsaved, so Ctrl+S writes it back there. */
 type OpenHead = { cancelled?: boolean; path: string; rev?: number; lz4?: boolean; newer?: string | null; doc: unknown };
-export const openProject = async (path?: string, recover = false) => (await confirmDiscard()) && task('Opening project…', async () => {
+export const openProject = async (path?: string, recover = false) => (await confirmDiscard()) && openProjectNow(path, recover);
+/** Open a project by path for an agent or a script: no unsaved-work prompt, and a newer autosave is ignored (the
+ *  file as saved is what opens). Everything else is the File › Open project path, including the recovery of mesh-only
+ *  parts and the save cache. */
+export const openProjectPath = (path: string) => openProjectNow(path, false, true);
+const openProjectNow = (path?: string, recover = false, force = false) => task('Opening project…', async () => {
   let pack = decodePack(await projectApi.open({ path, recover }));
   let head = JSON.parse(pack.json) as OpenHead, as: string | null = null;
   if (head.cancelled) return;
-  if (head.newer) {
+  if (head.newer && force) set({ notice: 'Opened the project as saved; its newer autosave was ignored.' });
+  if (head.newer && !force) {
     const name = head.path.split(/[\\/]/).pop() ?? head.path;
     const pick = await new Promise<boolean | null>((done) => set({ ask: { kind: 'recover', name, done } }));
     if (pick === null) return;
@@ -1261,16 +1279,19 @@ useApp.subscribe((s, p) => {
     // the environment map and the reference picture are files the project now carries
     || s.scene.hdriUrl !== p.scene.hdriUrl || s.refImage !== p.refImage || s.rig !== p.rig)) set({ saved: false });
 });
-const AUTOSAVE_MS = 2 * 60 * 1000;
 let autosaving = false;
-/** Every two minutes, unsaved work is written (started once the app connects, so check scripts don't keep running). */
+/** Every `autosaveMin` minutes (two unless Preferences says otherwise, 0 = never), unsaved work is written (started once
+ *  the app connects, so check scripts don't keep running). */
 function startAutosave() {
   if (autosaving || typeof window === 'undefined') return;
   autosaving = true;
+  let last = Date.now();
   window.setInterval(() => {
     const s = get();
+    if (!s.autosaveMin || Date.now() - last < s.autosaveMin * 60000) return;
+    last = Date.now();
     if (!s.saved && s.parts.length && !s.busy && !s.loading && !s.saving && paintIdle()) void writeProject('auto').catch(saveError);
-  }, AUTOSAVE_MS);
+  }, 15000);
 }
 
 const baseName = () => (get().source ?? 'mesh').replace(/\.[^.]+$/, '');
@@ -1317,12 +1338,12 @@ export const exportFbx = () => task('Exporting FBX…', async () => {
   if (ps) download(toFbx(ps.map((x) => x.part), get().params.sharp, get().unit, exportBones()), `${baseName()}-unwrapped.fbx`);
 });
 /** File › Export ▸ Model: the parts in scope as one .glb (no textures: the Textures tab's glTF writes them inside). */
-export const exportGlb = () => task('Exporting glTF…', async () => {
+const exportGlb = () => task('Exporting glTF…', async () => {
   await unwrapChanged();
   const ps = exportParts();
   if (ps) download(toGlb(ps.map((x) => x.part), get().params.sharp, get().unit, exportBones()), `${baseName()}-unwrapped.glb`);
 });
-export const exportObjParts = () => task('Exporting OBJ parts…', async () => {
+const exportObjParts = () => task('Exporting OBJ parts…', async () => {
   await unwrapChanged();
   const ps = exportParts();
   if (ps) download(zipFiles(toObjs(ps.map((x) => x.part), get().params.sharp, get().unit)).buffer as ArrayBuffer, `${baseName()}-unwrapped-obj.zip`);
@@ -1361,12 +1382,12 @@ export const runExport = () => {
   if (s.exportKind === 'model') { void (s.exportModel === 'fbx' ? exportFbx() : s.exportModel === 'glb' ? exportGlb() : exportObjParts()); return; }
   void exportTextures();
 };
-/** File › Export ▸ Textures: the engine renders every part in scope at `exportSize` (texture/mod.rs) from the project
- *  as saved, and writes the PNGs into a folder it asks for; `exportFbx`: the generic set plus the FBX with each part's
- *  material linked to its maps, so Blender's own FBX import comes in textured. The project is saved first (into its
- *  file, or the autosave folder before the first save), because that is what the engine reads. `to` 'gltf': the
- *  Model tab's glTF of painted parts (the generic set and the .glb with them inside, whatever card Textures is on). */
-export const exportTextures = (to?: 'gltf') => task('Exporting textures…', async () => {
+/** ... `to` 'gltf': the Model tab's glTF of painted parts (the generic set and the .glb with them inside, whatever
+ *  card Textures is on). `out`: an explicit folder (the agent bridge / scripts) instead of the engine's dialog; the
+ *  engine's answer is returned so a caller can report the files it wrote. */
+export const exportTextures = async (to?: 'gltf', out?: string) => {
+  let done: { dir: string; files: string[]; warning?: string } | null = null;
+  await task('Exporting textures…', async () => {
   await unwrapChanged();
   const project = (get().saved && get().project) || await writeProject(get().project ? 'save' : 'auto');
   if (!project) return;
@@ -1425,14 +1446,16 @@ export const exportTextures = (to?: 'gltf') => task('Exporting textures…', asy
   // Da Vinci's settings and Geppetto's pose: the engine has Blender build the showcase scene beside the FBX
   const open = openPose(s.rig.bones, s.pose);
   const showcase = fbx && s.exportShowcase ? { show: s.show, pose: s.rig.bones.map((b, i) => ({ name: b.name, rot: open[i]?.rot ?? [0, 0, 0], loc: open[i]?.loc ?? [0, 0, 0], slide: open[i]?.slide ?? 0 })) } : undefined;
-  const req = { project, size: s.exportSize, preset, base, parts: scopeIndices(s.exportScope), padding: s.exportPadding || undefined, materials, decals, reliefs, fbx, glb, showcase, atlas, maps: mapSel };
+  const req = { project, out, size: s.exportSize, preset, base, parts: scopeIndices(s.exportScope), padding: s.exportPadding || undefined, materials, decals, reliefs, fbx, glb, showcase, atlas, maps: mapSel };
   // the engine reports what it is on: show it while the render runs
   const poll = window.setInterval(() => { void textureApi.status().then((t) => { if (t && get().busy) set({ busy: t }); }).catch(() => undefined); }, 700);
   try {
-    const done = await textureApi.export(encodePack(JSON.stringify(req), blobs));
+    done = await textureApi.export(encodePack(JSON.stringify(req), blobs));
     if (done) set({ notice: `Exported ${done.files.length} files at ${s.exportSize}px to ${done.dir}${done.warning ? ` · ${done.warning}` : ''}` });
   } finally { window.clearInterval(poll); }
-});
+  });
+  return done;
+};
 
 // ---- parts and seams ----
 export function setPartVisible(i: number, visible: boolean) {
@@ -1457,22 +1480,22 @@ export function selectPart(i: number, shift = false, ctrl = false) {
     return { activePart: active, csel: shift || ctrl ? s.csel : null, layerSel, layerAnchor };
   });
 }
-export const selectAllParts = () => set((s) => ({ layerSel: s.parts.map((_, i) => i) }));
-export const selectNoParts = () => set({ layerSel: [] });
+const selectAllParts = () => set((s) => ({ layerSel: s.parts.map((_, i) => i) }));
+const selectNoParts = () => set({ layerSel: [] });
 /** Hide the parts selected in the list. If every one of them is already hidden, show them. */
-export function hideSelectedParts() {
+function hideSelectedParts() {
   const { parts, layerSel } = get();
   if (!layerSel.length) return;
   const on = new Set(layerSel), hide = layerSel.some((i) => parts[i]?.visible);
   set({ parts: parts.map((p, i) => (on.has(i) ? { ...p, visible: !hide } : p)) });
 }
 /** Hide every part; if every one is already hidden, show them all. */
-export function hideAllParts() {
+function hideAllParts() {
   const parts = get().parts, hide = parts.some((p) => p.visible);
   set({ parts: parts.map((p) => ({ ...p, visible: !hide })) });
 }
 /** Hide every part but the selected ones (Blender's Shift+H), showing those. */
-export function hideOtherParts() {
+function hideOtherParts() {
   const { parts, layerSel } = get(), on = new Set(layerSel);
   if (on.size) set({ parts: parts.map((p, i) => ({ ...p, visible: on.has(i) })) });
 }
@@ -2013,8 +2036,8 @@ export const setDocColor = (docColor: 'single' | 'random') => set((s) => ({ docC
 
 /** The one Display model: the options bar, the View menu and Z all offer the same choices in every workspace.
  *  Poly Doc shows how solid the mesh is, UV Magician how the UVs are laid out, Van Gogh how the material is lit. */
-export interface DisplayChoice { id: string; label: string; title: string }
-export const DISPLAY: Record<Workspace, DisplayChoice[]> = {
+interface DisplayChoice { id: string; label: string; title: string }
+const DISPLAY: Record<Workspace, DisplayChoice[]> = {
   doc: [
     { id: 'wire', label: 'Wire', title: 'Each polygon flat, with the wireframe: for working on the topology' },
     { id: 'smooth', label: 'Smooth', title: 'Smooth shaded, no wireframe: how the model will look' },
@@ -2037,7 +2060,7 @@ export const DISPLAY: Record<Workspace, DisplayChoice[]> = {
   ],
   render: [],
 };
-export interface DisplayOption extends DisplayChoice { on: boolean; run: () => void }
+interface DisplayOption extends DisplayChoice { on: boolean; run: () => void }
 /** The workspace's Display choices with their current state and what picking them does. */
 export function displayChoices(s: State = get()): DisplayOption[] {
   const workspace = s.workspace;
@@ -2205,7 +2228,7 @@ export const openMenu = (title: string, items: MenuItem[], pie = false) => {
   set({ menu: { x, y, title, items, pie } });
 };
 /** Rename a part: its bone (when named after it, as auto-rig names them) follows. Names stay unique, as FBX objects. */
-export function renamePart(i: number, name: string) {
+function renamePart(i: number, name: string) {
   const s = get(), p = s.parts[i];
   name = name.trim();
   if (!p || !name || name === p.name || s.parts.some((q, j) => j !== i && q.name === name)) return;
@@ -2289,7 +2312,7 @@ export type XformKind = 'move' | 'rotate' | 'scale';
 /** A transform in progress: the corners it moves and where they started, the pivot (the selection's box centre),
  *  where the mouse started and is now (the part's UV units), an axis lock, typed digits, Ctrl snapping, and the
  *  readout the UV view shows. */
-export interface Xform {
+interface Xform {
   kind: XformKind; part: number; corners: number[]; orig: Float32Array; pivot: [number, number];
   start: [number, number]; mouse: [number, number]; axis: 'x' | 'y' | null; typed: string; snap: boolean; info: string;
   /** The part's UVs when it started (cancel puts all of them back: a live unwrap moves more than the selection). */
@@ -3093,8 +3116,6 @@ export const setPaint = (p: Partial<State['paint']>) => set((s) => {
   return { paint };
 });
 export const setPaintTab = (paintTab: State['paintTab']) => set({ paintTab });
-/** Brush Settings (F5): the modal that holds the presets, tip, spacing and pressure. */
-export const openBrush = () => set({ brushOpen: true });
 export const closeBrush = () => set({ brushOpen: false });
 /** The options bar's chip and F5 toggle the brush menu (the chip passes its corner so the menu opens under it). */
 export const toggleBrush = (anchor?: { x: number; y: number }) => set((s) => ({ brushOpen: !s.brushOpen, brushAnchor: s.brushOpen ? s.brushAnchor : anchor ?? s.brushAnchor }));
@@ -3106,6 +3127,16 @@ export async function loadAlphaList() {
 }
 export const openAbout = () => set({ aboutOpen: true });
 export const closeAbout = () => set({ aboutOpen: false });
+export const openShortcuts = () => set({ aboutOpen: 'keys' });
+export const openPrefs = () => set({ aboutOpen: 'prefs' });
+/** Help › AI agents: the MCP bridge instructions (the dialog reads `agentClients` live). */
+export const openAgent = () => set({ agentOpen: true });
+export const closeAgent = () => set({ agentOpen: false });
+/** The editor half of the agent bridge (src/agent.ts) reports its connection here. */
+export const setAgentStatus = (clients: number, last: string | null = null) => set({ agentClients: clients, agentLast: last });
+export const setAutosaveMin = (m: number) => { const autosaveMin = Math.min(30, Math.max(0, Math.round(m))); set({ autosaveMin }); keep('autosaveMin', autosaveMin); };
+/** Preferences: the answers the Open model dialog starts from. */
+export const setOpenOpts = (p: Partial<OpenOpts>) => { const openOpts = { ...get().openOpts, ...p }; set({ openOpts }); keepStr('openOpts', JSON.stringify(openOpts)); };
 /** Apply a preset to the live brush (every field the preset holds, so the panel and the stroke cannot disagree). */
 export function applyBrushPreset(b: BrushPreset) {
   // A preset can come back from localStorage: clamp it to the ranges the panel offers, so a corrupt file cannot make a
@@ -3142,12 +3173,6 @@ export function deleteBrushPreset(id: string) {
   set({ brushPresets: list });
   writeBrushPresets(list);
 }
-/** Back to the brush a new session starts with. */
-export const resetBrush = () => {
-  // BRUSH_DEFAULTS' angle is the tip's; the paint slice's own `angle` is the Select-by-Surface angle, so map it.
-  const { angle, ...rest } = BRUSH_DEFAULTS;
-  setPaint({ ...rest, tipAngle: angle, alpha: undefined });
-};
 export const setAssetTab = (assetTab: State['assetTab']) => set({ assetTab, paintTab: 'assets' });
 /** Part `i`'s texture set (Base Color and one empty layer, at the texture resolution, the first time). */
 /** Part i's texture set, its UV shell kept current (a reopened set, or one after a re-unwrap, would otherwise
@@ -3159,6 +3184,9 @@ export const texSet = (i: number) => {
 };
 const repaint = () => set((s) => ({ paintRev: s.paintRev + 1 }));
 const repaintPanel = () => set((s) => ({ paintPanel: s.paintPanel + 1 }));
+/** The agent bridge's edits write a set's layers and composite directly (src/agent.ts); this is the panel / view tick
+ *  and the unsaved-document mark a store paint edit would have made. */
+export const refreshPaint = () => { repaint(); repaintPanel(); };
 /** One redraw per animation frame while a stroke is under way; `paintRev` waits for the stroke end. */
 let liveQueued = 0;
 const repaintLive = () => {
@@ -3403,7 +3431,7 @@ function grabbedLayersOf(layers: PaintLayer[]): GrabbedLayer[] {
     ...(l.bevel ? { bevel: { ...l.bevel } } : {}),
   }));
 }
-export function grabMaterials(from: number) {
+function grabMaterials(from: number) {
   const st = get();
   if (st.busy || !st.parts[from] || !st.result?.parts[from] || !st.uvs[from]) return;
   const layers = texSet(from).layers.filter(isMaterialLayer);
@@ -3454,7 +3482,8 @@ export function deleteSmartMaterial(id: string) {
 export function applySmartMaterial(id: string) {
   const st = get(), m = st.smartMaterials.find((x) => x.id === id), i = st.activePart;
   if (!m || !st.parts[i] || !st.result?.parts[i] || !st.uvs[i]) return;
-  setPaint({ grab: { from: -1, fromName: 'Smart material', name: m.name, layers: m.layers, thumb: null, tint: null, count: m.layers.length }, by: 'part' });
+  // held for this one apply whatever the tool is: setPaint lets a stack go off the Eyedropper, which made this a no-op
+  set((s) => ({ paint: { ...s.paint, grab: { from: -1, fromName: 'Smart material', name: m.name, layers: m.layers, thumb: null, tint: null, count: m.layers.length }, by: 'part' } }));
   void applyGrab(i, -1).then(() => dropMaterials(), () => dropMaterials());
 }
 
@@ -3850,7 +3879,7 @@ export function redoPaint() {
 /** A new document (or a resolution change) makes the old steps meaningless: their sets are another model's. Its
  *  texture sets go too: their WebGL textures stay allocated until disposed, and a session that opens several projects
  *  would otherwise lose the context to them (the model then does not draw). */
-export function resetPaintHistory() {
+function resetPaintHistory() {
   gpuFinish();
   for (const p of get().parts) { const s = setIfAny(p.soup); if (s) disposeSet(s); }
   painted.length = 0;
@@ -3930,7 +3959,7 @@ export const duplicatePickedLayers = () => layers((s) => {
   set({ layerPick: copies });
 });
 /** Ctrl+J: a copy of the active layer above it. */
-export const duplicatePaintLayer = () => layers((s) => copyLayer(s, s.active));
+const duplicatePaintLayer = () => layers((s) => copyLayer(s, s.active));
 function copyLayer(s: TexSet, j: number) {
   const l = s.layers[j];
   s.active = j;
@@ -4054,7 +4083,7 @@ export function setFillBlend(mode: BlendMode) {
 let sliderStep: TexSet | null = null;
 let paintEditing = false, editWatch = false;
 /** A slider or a drag is writing a set's pixels in place right now. */
-export const paintEditingNow = () => paintEditing;
+const paintEditingNow = () => paintEditing;
 export const beginPaintEdit = () => {
   sliderStep = get().parts[get().activePart] ? texSet(get().activePart) : null;
   paintEditing = true;
@@ -4246,8 +4275,6 @@ export const importDecal = (file: File) => task('Importing a decal…', async ()
   }));
 });
 
-export const setDecalSize = (decalSize: number) => set((s) => ({ paint: { ...s.paint, decalSize: Math.max(1, Math.min(60, decalSize)) } }));
-export const setDecalRotation = (decalRotation: number) => set((s) => ({ paint: { ...s.paint, decalRotation: Math.round(Math.max(-180, Math.min(180, decalRotation))) } }));
 
 /** The face normal of output triangle `tri`. */
 function faceNormal(out: { positions: ArrayLike<number> }, tri: number): [number, number, number] {
@@ -4292,7 +4319,7 @@ function insideDecal(d: Decal, at: [number, number, number], span: number) {
 /** The decal layer of part `i` under a point on its surface, topmost first, or -1. A click picks the mark itself, not
  *  the texels it inks, so a sparse stencil is as easy to grab as a solid one; a triangle facing away from the mark's
  *  projector is not where its ink is (the mark on the far side of a slide is not the one being clicked). */
-export function decalUnder(i: number, at: [number, number, number], tri?: number): number {
+function decalUnder(i: number, at: [number, number, number], tri?: number): number {
   const st = get(), s = st.parts[i] ? setIfAny(st.parts[i].soup) : null, out = st.result?.parts[i];
   if (!s || !out) return -1;
   const span = modelSize(st.result!), n = tri != null && tri >= 0 ? faceNormal(out, tri) : null;
@@ -4307,7 +4334,7 @@ export function decalUnder(i: number, at: [number, number, number], tri?: number
   return -1;
 }
 /** Select the mark on part `i` whose layer is `j` (a click on the model): the part is opened and the gizmo moves there. */
-export function selectDecal(i: number, j: number) {
+function selectDecal(i: number, j: number) {
   if (!get().parts[i] || !texSet(i).layers[j]?.decal) return;
   set((s) => ({ activePart: i, paint: { ...s.paint, decalSel: true } }));
   texSet(i).active = j;
@@ -4761,6 +4788,7 @@ export function assignMaterial(id: string, all = false, onto?: { part: number; t
   if (onto) set({ activePart: onto.part });
   const targets = (onto ? [onto.part] : all ? visibleParts() : targetParts()).filter((i) => parts[i] && result.parts[i] && get().uvs[i]);
   if (!targets.length) return;
+  noteMaterialUsed(id);
   void task(all ? `Filling ${targets.length} parts…` : 'Loading material…', async () => {
     const maps = await materialPixels(asset);
     const st = get();
@@ -4849,7 +4877,6 @@ export function addSolidFill() {
 }
 /** White/black the active fill's mask, invert it, or remove it (white). */
 export const setFillMask = (value: number) => layers((s) => { const l = s.layers[s.active]; if (maskPainted(l)) maskFill(s, l, value); });
-export const invertFillMask = () => layers((s) => { const l = s.layers[s.active]; if (maskPainted(l)) maskInvert(s, l); });
 export const clearFillMask = () => layers((s) => { const l = s.layers[s.active]; if (maskPainted(l)) { delete l.mask; delete l.maskFx; } });
 
 /** Non-destructive mask levels: the mask's pixels stay as painted, so a levels move can be slid live and taken back.
@@ -5094,7 +5121,7 @@ export function redoRig() {
   if (next) set((s) => ({ ...next, rigFuture: rest, rigPast: [...s.rigPast, { rig: s.rig, pose: s.pose }], rigSel: fitSel(next.rig, s.rigSel), rigChain: null, rigPick: null }));
 }
 export const setRigTool = (rigTool: RigTool) => { endChain(); set({ rigTool, rigPick: null }); };
-export const setRigView = (rigView: State['rigView']) => set({ rigView });
+const setRigView = (rigView: State['rigView']) => set({ rigView });
 /** Edit (the rest pose: draw, move and bind bones) or Pose (turn them, within their limits). Tab, as in Blender. */
 export const setRigMode = (rigMode: State['rigMode']) => { endChain(); set({ rigMode, rigPick: null }); };
 /** Move (G) or Rotate (R): the gizmo's tool. Pressing the same key again hides the gizmo; direct dragging needs none. */

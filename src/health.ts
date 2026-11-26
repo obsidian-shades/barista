@@ -27,7 +27,7 @@ const ramp = (x: number, good: number, bad: number) => Math.max(0, Math.min(1, (
 export type RuleKind = 'broken' | 'bake' | 'craft';
 export type RuleId = 'nonManifold' | 'nonManifoldVert' | 'flipped' | 'insideOut' | 'zero' | 'duplicate' | 'outline'
   | 'triMin' | 'triMax' | 'quadJacobian' | 'quadSkew' | 'quadTaper' | 'quadWarp' | 'ngonBent' | 'faceted' | 'dense';
-export interface Rule { name: string; good: string; why: string; source: string; kind: RuleKind }
+interface Rule { name: string; good: string; why: string; source: string; kind: RuleKind }
 const CUBIT = 'Sandia CUBIT / Verdict', PC = 'Polycount practice', VALID = 'Mesh validity', BAKE = 'Normal-map baking';
 export const RULES: Record<RuleId, Rule> = {
   nonManifold: { name: 'Non-manifold edge', good: 'two faces per edge', why: 'More than two faces share an edge: bakers, unwrappers and engines can’t say which side is out', source: VALID, kind: 'broken' },
@@ -48,7 +48,7 @@ export const RULES: Record<RuleId, Rule> = {
   dense: { name: 'Over-dense curve', good: 'at least 1° per segment', why: 'A curve split past ~360 segments: polygons that change nothing on screen; a normal map carries the smoothness', source: `${PC}: polycount where it shows`, kind: 'craft' },
 };
 export interface Issue { rule: RuleId; value: string; score: number }
-export interface Report { score: Float32Array; issues: Map<number, Issue[]> }
+interface Report { score: Float32Array; issues: Map<number, Issue[]> }
 const reports = new WeakMap<Int32Array, { soup: Float32Array; size: number; report: Report }>();
 /** The whole model's size (its bounding-box diagonal), so a curve is only judged for faceting if it is large enough on
  *  screen to see (a 1 mm bevel on a 1 m gun is not); 0: each part by its own. */

@@ -308,7 +308,6 @@ fn render(img: &mut Img, p: &PartOut, rect: Rect, dir: [f64; 3]) {
         // a "broken pattern" (UVTEX=1 draws u red, v green instead: an island's frame and rotation read directly)
         let h = hue(p.island[t]);
         let col = if p.stretch[t] < 0. { [1., 0., 0.] } else { [0.85 + 0.15 * h[0], 0.85 + 0.15 * h[1], 0.85 + 0.15 * h[2]] };
-        let uvtex = std::env::var("UVTEX").is_ok();
         let uv: Vec<[f64; 2]> = c.iter().map(|&k| [p.uvs[k * 2] as f64, p.uvs[k * 2 + 1] as f64]).collect();
         img.tri(sc, rect, &|b: [f64; 3]| {
             let x = b[0] * uv[0][0] + b[1] * uv[1][0] + b[2] * uv[2][0];
@@ -336,7 +335,6 @@ fn uv_view(img: &mut Img, p: &PartOut, rect: Rect) {
         // a "broken pattern" (UVTEX=1 draws u red, v green instead: an island's frame and rotation read directly)
         let h = hue(p.island[t]);
         let col = if p.stretch[t] < 0. { [1., 0., 0.] } else { [0.85 + 0.15 * h[0], 0.85 + 0.15 * h[1], 0.85 + 0.15 * h[2]] };
-        let uvtex = std::env::var("UVTEX").is_ok();
         let e = p.stretch[t].clamp(0., 0.5) as f64;
         img.tri(sc, rect, &|_| col.map(|v| (v * (1. - e) * 255.) as u8));
     }

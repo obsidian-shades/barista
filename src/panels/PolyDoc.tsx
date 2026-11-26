@@ -1,5 +1,5 @@
 // Poly Doc's panel: looking, not fixing (the tools are in the strip on the left, `shell/PolyTools`). Top to bottom: how
-// solid the part is (Health), what's broken (Mesh Check), what the mesh is made of (polygons and poles, each selectable).
+// solid the part is and what's broken (Health, with its open edges), what the mesh is made of (polygons and poles, each selectable).
 // It reads the mesh alone, never the unwrap. Nothing runs by itself: you look, you pick, you fix.
 import { useMemo } from 'react';
 import { meshCheck, meshTopology, poles } from '../polygeo';
@@ -31,10 +31,9 @@ function Health() {
   const g = useGeo(), out = useApp((s) => s.result?.parts[s.activePart]), view = useApp((s) => s.docView);
   const sum = useMemo(() => (g && out ? healthSummary(out, health(out, g)) : null), [g, out]);
   const verdict = useMemo(() => (g && out ? healthVerdict(out, g) : null), [g, out]);
-  // each rule that flags something: broken first, then what a bake gets wrong, then craft; worst counts first
-  const rules = useMemo(() => (g ? [...ruleCounts(g)].sort((a, b) =>
-    KIND_ORDER.indexOf(RULES[a[0]].kind) - KIND_ORDER.indexOf(RULES[b[0]].kind)
-    || b[1].fix.length - a[1].fix.length || b[1].look.length - a[1].look.length) : []), [g]);
+  // each rule that flags something, in the rules' own order: a row keeps its place from part to part
+  const ORDER = Object.keys(RULES);
+  const rules = useMemo(() => (g ? [...ruleCounts(g)].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0])) : []), [g]);
   if (!sum || !verdict) return null;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   return (
@@ -53,7 +52,7 @@ function Health() {
             const rs = rules.filter(([id]) => RULES[id].kind === kind);
             if (!rs.length) return [];
             return [
-              <div key={kind} className="rkind">{KIND_LABEL[kind]}</div>,
+              <div key={kind} className="rkind" title="Each count is faces of this part: red to fix, yellow worth a look">{KIND_LABEL[kind]} · faces</div>,
               ...rs.map(([id, r]) => (
                 <button key={id} role="listitem" className="rule" onClick={() => selectRule(id)}
                   title={`${RULES[id].why}
@@ -73,20 +72,14 @@ Click to select them; right-click one on the model for fixes.`}>
   );
 }
 
+/** What Health's face rules can't count: open borders, and the one-click cure for winding. (The other mesh checks are
+ *  Health's Broken rules: one list, one count.) */
 function MeshCheck() {
   const g = useGeo(), m = useMemo(() => g && meshCheck(g), [g]);
   if (!m) return null;
-  const clean = !m.nonManifold.length && !m.nonManifoldVert.length && !m.flipped.length && !m.insideOut.length && !m.zero.length && !m.duplicate.length;
   return (
     <>
-      <div className="tsec"><span className="caps">Mesh check</span><span className="hint">{clean ? 'nothing broken' : 'fix these before baking'}</span></div>
       <div className="censusgrid">
-        <Count label="Non-manifold edges" n={m.nonManifold.length} warn run={() => selectFound('nonManifold')} title="Edges with more than two faces on them: bakes and unwraps can't handle these. Select them" />
-        <Count label="Non-manifold verts" n={m.nonManifoldVert.length} warn run={() => selectFound('nonManifoldVert')} title="Points where two fans of faces meet only at the vertex (a bow-tie): unwrappers split them apart into a pinhole. Select them" />
-        <Count label="Flipped faces" n={m.flipped.length} warn run={() => selectFound('flipped')} title="Faces wound the other way from their neighbours (normals pointing in). Select them" />
-        <Count label="Inside-out shells" n={m.insideOut.length} warn run={() => selectFound('insideOut')} title="Whole closed pieces wound inward (negative volume), unless nested inside another shell (a cavity): they vanish with backface culling and bake inverted. Recalculate Outside turns them" />
-        <Count label="Zero-area faces" n={m.zero.length} warn run={() => selectFound('zero')} title="Faces with no area (corners on top of each other or in a line). The unwrap drops them; Merge their corners to clean up" />
-        <Count label="Duplicate faces" n={m.duplicate.length} warn run={() => selectFound('duplicate')} title="Faces lying twice on the same corners. Select them" />
         <Count label="Open edges" n={m.open.length} run={() => selectFound('open')} title="Edges with one face: the borders of holes and open shells (fine on purpose, a bug if not). Select them; Grid Fill closes a hole" />
       </div>
       {(m.flipped.length > 0 || m.insideOut.length > 0) && <div className="pbtns">
@@ -118,10 +111,10 @@ function Census() {
           <Count label="N-gons" n={counts.ngons} warn title="Select every polygon with more than 4 sides" run={() => selectPolygons(5, Infinity)} />
         </div>
       ) : <p className="hint">Triangles only (binary FBX keeps its polygons).</p>}
-      <p className="hint topo" title="Counted on the welded mesh: a shell is a connected piece of surface; genus is its number of handles (0 sphere/disc, 1 torus); χ is V − E + F; border is a boundary loop. Poles are the vertices whose valence differs from the regular one — they are structural, so Health does not colour them.">
-        {topo.shells} shell{topo.shells === 1 ? '' : 's'} · {topo.closed} closed · genus {topo.genus} · χ {topo.chi}
+      <p className="hint topo" title={`genus ${topo.genus} · χ ${topo.chi}${topo.clean ? '' : ' · not an orientable manifold'}
+Counted on the welded mesh: a shell is a connected piece of surface; genus is its number of handles (0 sphere/disc, 1 torus); χ is V − E + F; border is a boundary loop. Poles are the vertices whose valence differs from the regular one — they are structural, so Health does not colour them.`}>
+        {topo.shells} shell{topo.shells === 1 ? '' : 's'} · {topo.closed} closed
         {topo.boundaries ? ` · ${topo.boundaries} border${topo.boundaries === 1 ? '' : 's'}` : ''}
-        {topo.clean ? '' : ' · not an orientable manifold'}
       </p>
       <div className="censusgrid">
         <Count label="Low poles" n={p.low.length} title={`Inside vertices with fewer than ${p.regular} edges (regular for this ${kind} mesh). Poles are required by topology; select them to see where they sit`} run={() => selectFound('low')} />

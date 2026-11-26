@@ -6,7 +6,7 @@
 import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 import { BLEND_MODES, CHANNELS, LEVELS_DEFAULT, SOLID, blendOf, filtersOf, thumbOf, type BlendMode, type Channel, type Bevel, type Decal, type Drive, type Fill, type Head, type Pattern, type Profile, type Shape, isLine, type Gen, type GenKind, type PaintLayer } from '../paint';
-import { MATERIAL_GROUPS, TILE_KINDS, materialGroup, thumbUrl, tileKind } from '../materials';
+import { MATERIAL_GROUPS, TILE_KINDS, materialGroup, shelfMemory, shelfMemoryKey, thumbUrl, tileKind, toggleMaterialFav } from '../materials';
 import { ColorPick } from '../ui/ColorPick';
 import { GRIP_SHAPES, RELIEF_SHAPES, decalUrl, reliefSphere, reliefThumb, type DecalAsset } from '../decals';
 import { decalDragOver, decalDrop, shelfDragOver, shelfDrop } from '../views/Viewport3D';
@@ -74,6 +74,7 @@ function Materials({ tiles = false }: { tiles?: boolean }) {
   const fillBlend = useApp((s) => s.paint.fillBlend);
   const [q, setQ] = useState(''), [group, setGroup] = useState('all'), [limit, setLimit] = useState(PAGE), [allParts, setAllParts] = useState(false), input = useRef<HTMLInputElement>(null);
   useEffect(() => { loadMaterials(); }, []);
+  const memory = useApp(shelfMemoryKey), { recent, fav } = shelfMemory(), [, redraw] = useReducer((n: number) => n + 1, 0);
   const list = useMemo(() => all.filter((m) => (materialGroup(m) === 'tile') === tiles), [all, tiles]);
   const keyOf = tiles ? tileKind : materialGroup;
   useEffect(() => { setLimit(PAGE); }, [q, group, list.length]);
@@ -83,9 +84,12 @@ function Materials({ tiles = false }: { tiles?: boolean }) {
   }), [list, tiles]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return list.filter((m) => (group === 'all' || keyOf(m) === group)
+    const hit = list.filter((m) => (group === 'all' ? true : group === 'fav' ? fav.includes(m.id) : keyOf(m) === group)
       && (!needle || `${m.name} ${m.category} ${m.catalog ?? ''} ${m.tags.join(' ')} ${m.role ?? ''}`.toLowerCase().includes(needle)));
-  }, [list, q, group, tiles]);
+    // starred first, then the ones used last, then the shelf's own order
+    const rank = (m: { id: string }) => { const f = fav.indexOf(m.id), r = recent.indexOf(m.id); return f >= 0 ? f : r >= 0 ? 1e3 + r : 1e6; };
+    return needle ? hit : hit.map((m, i) => [rank(m), i, m] as const).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+  }, [list, q, group, tiles, memory]);
   const visible = shown.slice(0, limit);
   // Infinite scroll: the next page loads as the end of the grid comes near (re-observed per page, so a
   // short page that leaves the sentinel in view keeps loading).
@@ -126,6 +130,7 @@ function Materials({ tiles = false }: { tiles?: boolean }) {
       <div className="matgroups">
         <span className="caps">{tiles ? 'Tile' : 'Material'}</span>
         <button className={group === 'all' ? 'on' : ''} onClick={() => setGroup('all')}>All</button>
+        {list.some((m) => fav.includes(m.id)) && <button className={group === 'fav' ? 'on' : ''} title="The ones you starred (right-click a tile)" onClick={() => setGroup('fav')}>★</button>}
         {groups.map(([id, name, n]) => (
           <button key={id} className={group === id ? 'on' : ''} onClick={() => setGroup(id)}>
             {name} <span className="matcount">{n}</span>
@@ -137,10 +142,11 @@ function Materials({ tiles = false }: { tiles?: boolean }) {
       {loading && !list.length && <div className="hint">Loading the shelf…</div>}
       <div className="matgrid">
         {visible.map((m) => (
-          <button key={m.id} className="mattile" title={`${m.name} — ${m.category}${m.catalog ? ` · ${m.catalog}` : ''}${m.notes ? `\n${m.notes}` : ''}\n${m.width}×${m.height} · ${m.license} · ${m.source}`} onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={(e) => holdTile(e, m.id, thumbUrl(m))} onClick={() => { if (!tileDragged) assignMaterial(m.id, allParts); }}>
+          <button key={m.id} className="mattile" title={`${m.name} — ${m.category}${m.catalog ? ` · ${m.catalog}` : ''}${m.notes ? `\n${m.notes}` : ''}\n${m.width}×${m.height} · ${m.license} · ${m.source}\nRight-click: ${fav.includes(m.id) ? 'unstar' : 'star (keeps it at the top)'}`} onMouseDown={(e) => e.preventDefault()}
+            onContextMenu={(e) => { e.preventDefault(); toggleMaterialFav(m.id); redraw(); }}
+            onPointerDown={(e) => { if (e.button === 0) holdTile(e, m.id, thumbUrl(m)); }} onClick={() => { if (!tileDragged) assignMaterial(m.id, allParts); }}>
             <img src={thumbUrl(m)} alt="" loading="lazy" draggable={false} style={m.colorless ? { filter: 'grayscale(1)' } : undefined} />
-            <span>{m.name}</span>
+            <span>{fav.includes(m.id) ? '★ ' : recent.includes(m.id) ? '· ' : ''}{m.name}</span>
           </button>
         ))}
       </div>
@@ -825,6 +831,8 @@ function Layers() {
               <button onClick={() => set([...filters, { kind: 'levels', ...LEVELS_DEFAULT }])}>+ Levels</button>
               <button onClick={() => set([...filters, { kind: 'hsl', hue: 0, sat: 1, light: 0 }])}>+ HSL</button>
               <button onClick={() => set([...filters, { kind: 'contrast', amount: 1 }])}>+ Contrast</button>
+            </div>
+            <div className="pbtns">
               <button title="Copy this layer's filter stack" onClick={copyLayerFilters} disabled={!filters.length}>Copy</button>
               <button title="Paste the copied filter stack onto this layer" onClick={pasteLayerFilters} disabled={!hasFilterClip()}>Paste</button>
             </div>
@@ -876,11 +884,12 @@ function Layers() {
         {marks.map(row)}
       </ul>
       <div className="lbar">
-        <button title="Fill the active layer (or the selection) with the color (Alt+Backspace)" aria-label="Fill" onClick={() => fillPaintSelection()}>{ICON.bucket}</button>
+        <button className="ladd" title="New layer (Ctrl+Shift+N)" aria-label="New layer" onClick={addPaintLayer}><Icon name="plus" size={16} />Layer</button>
         <button title="Solid fill: a layer of one colour, roughness and metallic (the options bar's, or the brush's) over the selection; it stays editable, so the colour can change later without repainting" aria-label="Solid fill layer" onClick={addSolidFill}>{ICON.solidFill}</button>
         <button title="Metal sheen: a new layer that makes the selection (say islands picked with Select Faces W, Island) shiny metal, Metallic 100% / Roughness 25%, colour untouched; its opacity sets how much" aria-label="Metal sheen layer" onClick={addMetalLayer}>{ICON.metal}</button>
+        <span className="lgap" />
+        <button title="Fill the active layer (or the selection) with the color (Alt+Backspace)" aria-label="Fill" onClick={() => fillPaintSelection()}>{ICON.bucket}</button>
         <button title={picked.length > 1 ? `Duplicate the ${picked.length} picked layers (Ctrl+J)` : 'Duplicate the layer (Ctrl+J)'} aria-label="Duplicate layer" onClick={duplicatePickedLayers}><Icon name="duplicate" size={16} /></button>
-        <button title="New layer (Ctrl+Shift+N)" aria-label="New layer" onClick={addPaintLayer}><Icon name="plus" size={16} /></button>
         <button title={picked.length > 1 ? `Group the ${picked.length} picked layers in a folder` : 'Group the layer in a folder (the folder’s eye hides them all)'} aria-label="Group layers in a folder" onClick={addFolder}><Icon name="folder" size={16} /></button>
         <button title="Save this part's fills, solids, generators and bevels as a smart material" aria-label="Save smart material" onClick={saveSmartMaterial}><Icon name="layers" size={16} /></button>
         <button title={picked.length > 1 ? `Delete the ${picked.length} picked layers` : 'Delete the layer'} aria-label="Delete layer" disabled={s.layers.length < 2} onClick={deletePickedLayers}><Icon name="trash" size={16} /></button>
@@ -951,7 +960,7 @@ function Bake() {
         <button className="primary" disabled={!has} title="Bake ambient occlusion and curvature for the active texture set; the other visible parts cast occlusion" onClick={() => void bakePaint()}>{baked ? 'Bake again' : 'Bake this part'}</button>
         <button disabled={!has} title="Bake every visible texture set; slower, but smart materials on other parts need it" onClick={() => void bakeAllPaint()}>All parts</button>
       </div>
-      <label className="toggle" title="Shade the model with the baked ambient occlusion (only on screen; the textures stay as painted)"><input type="checkbox" checked={ao} disabled={!baked} onChange={(e) => setPaintAO(e.target.checked)} />Show AO</label>
+      <div className="settings"><label className="toggle" title="Shade the model with the baked ambient occlusion (only on screen; the textures stay as painted)"><input type="checkbox" checked={ao} disabled={!baked} onChange={(e) => setPaintAO(e.target.checked)} />Show AO</label></div>
       <div className="tsec"><span className="caps">High poly</span><span className="hint">normals onto every visible part</span></div>
       <Slide label="Ray distance" tip="How far outside the low poly the rays start, and how far in past it they reach, as a share of the model: as far as the high poly strays from the low, no further (too far and one part's rays find its neighbour)" value={ray * 100} min={0.1} max={10} step={0.1} fmt={(v) => `${sig(v)}%`} set={(v) => setHighRay(v / 100)} />
       <div className="pbtns">
@@ -983,7 +992,7 @@ function TextureExport() {
 }
 
 // the first tab is the texture sets (parts) and their stack; 'Layers' is the stack's own toggle inside it
-const TABS = [['layers', 'Texture sets'], ['assets', 'Assets'], ['maps', 'Maps']] as const;
+const TABS = [['layers', 'Texture sets'], ['assets', 'Assets'], ['maps', 'Bake']] as const;
 const ASSET_TABS = [['materials', 'Materials'], ['tiles', 'Tiles'], ['decals', 'Stickers'], ['geometry', 'Geometry']] as const;
 
 /** The texture sets as pictures of their parts (click one to paint it, unfold it for its channels), then the active

@@ -1,7 +1,7 @@
 // Derived views of a result: which corners make each island, picking in UV space, and where the seams run in 3D.
 import type { Output } from './api';
 
-export interface IslandRef { part: number; corners: number[] }
+interface IslandRef { part: number; corners: number[] }
 
 const cache = new WeakMap<Output, IslandRef[]>();
 export function islandsOf(r: Output): IslandRef[] {

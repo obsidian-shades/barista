@@ -1058,7 +1058,7 @@ export function poles(g: Geo) {
   return { regular, low, high, big };
 }
 
-export interface MeshTopology {
+interface MeshTopology {
   /** Connected pieces of surface. */
   shells: number;
   /** How many of them are closed (no boundary at all). */

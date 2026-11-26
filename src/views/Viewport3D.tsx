@@ -20,7 +20,7 @@ import { poles } from '../polygeo';
 import { matcapTexture, studioShader, studioUniforms, THEME_BG } from '../shading';
 import { outNormals, ownPolygons, topoOfSoup } from '../polyedit';
 import { RefImage } from './RefImage';
-import { activeDecal, partGeo, partMenu, resetPartOffsets, setPartOffset, toggleMoveParts, viewOffset, assignMaterial, dragDecal, dropDecal, beginPaintEdit, finishDecalEdit, mirrorHover, modelDiagonal, moveSymPlane, paintHoverAt, shelfDrag, updateDecal, brushRadius, paintDrag, paintEnd, paintPress, painting, selectPaintOnModel, deselectPaint, deselectDecal, texSet, type PaintMods, clearSelection, contextMenu, kindOf, knifeClick, knifeHover, liveSel, openRecent, pickFile, pointer, sceneGrade, selectElems, selectLoop, setSceneHdri, endChain, selectBone, rigMenu, cancelRigPick, useApp, view3d, type Mode, type Part, type Scene, type SelOp, type ViewOp } from '../store';
+import { activeDecal, partGeo, partMenu, resetPartOffsets, setPartOffset, toggleMoveParts, viewOffset, assignMaterial, dragDecal, dropDecal, beginPaintEdit, finishDecalEdit, mirrorHover, modelDiagonal, moveSymPlane, paintHoverAt, shelfDrag, updateDecal, brushRadius, paintDrag, paintEnd, paintPress, painting, selectPaintOnModel, deselectPaint, deselectDecal, texSet, type PaintMods, clearSelection, contextMenu, kindOf, knifeClick, knifeHover, liveSel, pointer, sceneGrade, selectElems, selectLoop, setSceneHdri, endChain, selectBone, rigMenu, cancelRigPick, useApp, view3d, type Mode, type Part, type Scene, type SelOp, type ViewOp } from '../store';
 import { setPaintRenderer } from '../gpupaint';
 import { topoOf, polygonsOf, trisOf, shadingNormals } from '../topo';
 import { polyContextMenu } from '../shell/PolyTools';
@@ -199,24 +199,6 @@ function lightDrag(e: React.PointerEvent) {
   addEventListener('pointerup', () => removeEventListener('pointermove', move), { once: true });
 }
 
-/** Before a model: one action and the recent files, nothing to read. */
-function EmptyState() {
-  const recent = useApp((s) => s.recent);
-  return (
-    <div className="empty">
-      <span className="mark"><Mark size={34} /></span>
-      <h2>No model open</h2>
-      <div className="actions">
-        <button className="primary" onClick={() => void pickFile()} title="Open a model (Ctrl+O)">Open model…</button>
-      </div>
-      {recent.length > 0 && <div className="recent">
-        {recent.slice(0, 4).map((r) => <button key={r.name} onClick={() => void openRecent(r.name)} title={`Open ${r.name}`}><span>{r.name}</span></button>)}
-      </div>}
-      <span className="formats">FBX · glTF · OBJ · STL</span>
-    </div>
-  );
-}
-
 /** Gives the GPU brush the same WebGL renderer the viewport uses, so its render target can be sampled directly. */
 function PaintGL() {
   const gl = useThree((s) => s.gl);
@@ -228,7 +210,6 @@ export function Viewport3D() {
   const result = useApp((s) => s.result), rev = useApp((s) => s.rev), unfold = useApp((s) => s.unfold);
   const scene = useApp((s) => s.scene), doc = useApp((s) => s.workspace === 'doc'), paintWs = useApp((s) => s.workspace === 'paint'), rigWs = useApp((s) => s.workspace === 'rig');
   const vis = useApp((s) => s.parts.map((p) => (p.visible ? '1' : '0')).join(''));
-  const empty = useApp((s) => !s.loading && !s.parts.length);
   const layout = useMemo(() => layoutOf(result), [result]);
   const studio = scene.lighting === 'studio' && !!scene.hdriUrl;
   // Van Gogh in Studio lighting with no plate picked: Substance's material view (sunny environment, sun shadow, no lamps)
@@ -318,7 +299,6 @@ export function Viewport3D() {
         </Canvas>
         </div>
         </ViewBoundary>
-        {empty && !result && <EmptyState />}
         {lasso && <svg className="lassosel"><polygon points={lasso.map((p) => p.join(',')).join(' ')} /></svg>}
         <RefImage />
         {box && <div className="boxsel" style={{ left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1), width: Math.abs(box.x1 - box.x0), height: Math.abs(box.y1 - box.y0) }} />}

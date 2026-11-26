@@ -122,6 +122,8 @@ button.primary.wide { justify-content: center; }
 .layer.droppable { box-shadow: inset 0 2px var(--accent); }
 .lbar { display: flex; justify-content: flex-end; gap: 2px; border-top: 1px solid var(--line-2); padding-top: 5px; }
 .lbar button { min-height: var(--ctl); width: var(--row); padding: 0; justify-content: center; }
+.lbar .lgap { flex: 1; }
+.lbar button.ladd { width: auto; padding: 0 8px; gap: 4px; font-size: var(--fs-s); }
 .lbar button:hover { background: var(--plate); border-color: var(--plate-line); }
 .layer.baked .lname { font-style: italic; }
 /* Van Gogh: the colour wheel (Affinity's) */
@@ -142,7 +144,6 @@ button.primary.wide { justify-content: center; }
 .cwfold:hover .caps { color: var(--fg); }
 .cwfold .chev { color: var(--muted); transition: transform .1s; }
 .colorwheel.folded { gap: 0; }
-.cwflow { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; align-items: center; gap: 8px; color: var(--muted); }
 /* Van Gogh's dock: color on top, then one tab at a time (Layers / Materials / Maps), so the panels
    never stack into a 300 px column. The tab body is the only scroll container. */
 .paintdock { display: flex; flex-direction: column; overflow: hidden; background: var(--panel); }
@@ -158,7 +159,7 @@ button.primary.wide { justify-content: center; }
 .asset-tabs button:hover:not([aria-selected="true"]) { background: var(--hover); color: var(--fg); }
 .asset-tabs button[aria-selected="true"] { color: var(--fg); background: var(--panel); box-shadow: inset 0 2px var(--accent); }
 .vgbody { flex: 1; min-height: 0; overflow-y: auto; }
-.vgtab { display: grid; gap: 8px; align-content: start; padding: 10px; }
+.vgtab { display: grid; gap: 8px; align-content: start; padding: 10px; --pname: 84px; --pval: 44px; }
 .vgtab.colorpane { justify-items: center; }
 .vgtab .matgrid { max-height: none; }
 .vgtab .pslayers { min-height: 0; }
@@ -279,7 +280,7 @@ button.primary.wide { justify-content: center; }
 .prow .seg button { flex: 1; min-width: 0; justify-content: center; padding: 0 4px; font-size: var(--fs-xs); }
 /* a row of actions (the mask's, a decal's): even plates, one look */
 .pbtns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; height: auto; border: 0; background: none; }
-.pbtns button { min-width: 0; min-height: var(--ctl-sm); padding: 0 4px; justify-content: center; font-size: var(--fs-xs); background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-s); color: var(--muted); }
+.pbtns button { white-space: nowrap; min-width: 0; min-height: var(--ctl-sm); padding: 0 4px; justify-content: center; font-size: var(--fs-xs); background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-s); color: var(--muted); }
 .pbtns button:hover { background: var(--plate-hi); color: var(--fg); }
 /* the layer rows: a kind tag instead of glyphs, the decals' own section under the stack */
 .layer .ltype { display: flex; align-items: center; gap: 6px; padding-right: 6px; }
@@ -288,12 +289,6 @@ button.primary.wide { justify-content: center; }
 .lsec { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px 4px; border-bottom: 1px solid var(--line-2); background: var(--panel); cursor: default; }
 .lsec .hint { margin-left: auto; font-size: var(--fs-xs); }
 /* Da Vinci's recent projects: a name over its folder and when, the open one marked */
-.recentlist { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; max-height: 220px; overflow-y: auto; }
-.recentlist button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 4px 8px; background: var(--plate); border: 1px solid var(--plate-line); border-radius: var(--r-s); color: var(--fg); text-align: left; }
-.recentlist button:hover { background: var(--plate-hi); }
-.recentlist button.on { border-color: var(--accent); }
-.recentlist .rname, .recentlist .rmeta { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.recentlist .rmeta { font: 10px var(--num); color: var(--muted); }
 
 /* ---- Van Gogh › History tab ---- */
 .histpane { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; min-height: 0; height: 100%; }

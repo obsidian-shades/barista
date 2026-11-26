@@ -7,11 +7,11 @@ import { setIfAny } from '../paint';
 import {
   closeExport, exportTarget, runExport, scopeIndices, setExportKind, setExportModel, setExportMaps, setExportPadding, setExportScope, setExportSize, setExportTarget, setTriangulate, setExportShowcase,
   useApp, type ExportModel, type ExportScope,
+  sizeLabel,
 } from '../store';
 
 const SCOPES: [ExportScope, string][] = [['visible', 'Visible parts'], ['selected', 'Selected parts'], ['all', 'All parts']];
 const SIZES = [1024, 2048, 4096, 8192, 16384];
-const sizeLabel = (n: number) => (n >= 1024 ? `${n / 1024}K` : `${n}`);
 const PAD = [4, 8, 16, 32, 64, 128];
 
 export function ExportDialog() {
@@ -29,6 +29,11 @@ export function ExportDialog() {
 
   const info = targetInfo(target);
   const idx = scopeIndices(scope), count = idx.length, textured = idx.filter((i) => setIfAny(parts[i].soup)).length;
+  // what the sets in scope really hold: a map no set has a channel for is not written, and a set nobody painted is a plain one
+  const sets = idx.flatMap((i) => setIfAny(parts[i].soup) ?? []);
+  const WHEN: Record<string, string> = { Emissive: 'emissive', User: 'user', Roughness: 'rough', Metallic: 'metal', Height: 'height' };
+  const missing = (m: { when?: string }) => !!m.when && !sets.some((t) => (t.channels as string[]).includes(WHEN[m.when!]));
+  const bare = sets.filter((t) => t.layers.every((l) => !Object.keys(l.px).length && !l.fill && !l.decal && !l.gen && !l.bevel)).length;
   const base = (src ?? 'mesh').replace(/\.[^.]+$/, '');
   // per-map selection: a .glb / Blender-ready material names every map, so those always write the full set
   const lockedMaps = target === 'blender' || target === 'gltf';
@@ -111,11 +116,11 @@ export function ExportDialog() {
               </div>
               <ul>
                 {info.maps.map((m) => {
-                  const on = lockedMaps || chosenMaps.includes(m);
+                  const none = missing(m), on = !none && (lockedMaps || chosenMaps.includes(m));
                   return (
                     <li key={m.file} className={on ? undefined : 'off'}>
-                      {!lockedMaps && <input type="checkbox" checked={on} aria-label={`Write ${m.file}`} onChange={(e) => toggleMap(fileOf(m), e.target.checked)} />}
-                      <span className="fn">{m.file}</span><span>{m.holds}{m.when ? ` · only when the set has ${m.when}` : ''}</span>
+                      {!lockedMaps && <input type="checkbox" checked={on} disabled={none} aria-label={`Write ${m.file}`} onChange={(e) => toggleMap(fileOf(m), e.target.checked)} />}
+                      <span className="fn">{m.file}</span><span>{none ? `Not written: no texture set in scope has ${m.when} (Van Gogh › Channels adds it)` : `${m.holds}${m.when ? ` · for the sets that have ${m.when}` : ''}`}</span>
                     </li>
                   );
                 })}
@@ -125,6 +130,7 @@ export function ExportDialog() {
               </ul>
               <p className="hint">
                 {textured} of {count} parts in scope have a texture set; the engine renders those, into a folder it asks for.
+                {bare > 0 && ` ${bare} of them ${bare === 1 ? 'has' : 'have'} nothing painted yet and ${bare === 1 ? 'goes' : 'go'} out as plain base colour: hide ${bare === 1 ? 'it' : 'them'} or export Selected parts to leave ${bare === 1 ? 'it' : 'them'} out.`}
                 Fills, decals and generators (AO, Edge Wear, Dirt) are drawn fresh at the export size; hand paint is scaled up
                 from the {sizeLabel(res)} working resolution.
               </p>

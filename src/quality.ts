@@ -3,14 +3,14 @@
 // them) and Even Out (which won't make them worse). Scores: 0 fine … 1 bad; only rules a polygon breaks are returned.
 // Size is never judged here: a long quad on a flat strip is fine, and a tiny bevel is judged at its own scale by Health's
 // sampling rule. Only corner shape and non-planarity are.
-export type ShapeRule = 'triMin' | 'triMax' | 'quadJacobian' | 'quadSkew' | 'quadTaper' | 'quadWarp' | 'ngonBent';
-export interface ShapeIssue { rule: ShapeRule; value: string; score: number }
+type ShapeRule = 'triMin' | 'triMax' | 'quadJacobian' | 'quadSkew' | 'quadTaper' | 'quadWarp' | 'ngonBent';
+interface ShapeIssue { rule: ShapeRule; value: string; score: number }
 
 const ramp = (x: number, good: number, bad: number) => Math.max(0, Math.min(1, (x - good) / (bad - good)));
 const deg = Math.PI / 180;
 export type V = [number, number, number];
 export const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+export const add = (a: V, b: V): V => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const cross = (a: V, b: V): V => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const len = (a: V) => Math.hypot(a[0], a[1], a[2]);

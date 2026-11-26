@@ -90,7 +90,7 @@ export type Counts = [faces: number, edges: number, verts: number];
 export interface ToolDef { name: string; key?: string; tip: string; icon: ReactNode; run: () => unknown; on: (c: Counts) => boolean }
 
 /** The tools, in groups: clean up, shape, edge loops. */
-export const POLY_TOOLS: Partial<Record<DocTool, ToolDef>>[] = [
+const POLY_TOOLS: Partial<Record<DocTool, ToolDef>>[] = [
   {
     dissolve: { name: 'Dissolve', key: 'Ctrl+X', tip: 'Faces: merge them into one polygon per patch. Edges: merge the polygons either side', run: dissolveSel, on: ([f, e]) => !!(f || e),
       icon: ico(['M3 5h14v10H3z', 'f'], 'M3 5h14v10H3z', ['M10 5v10', 'ad']) },
@@ -149,14 +149,15 @@ export function runTool(id: DocTool) {
 /** A Photoshop tool strip: groups of icon buttons, a line between groups; a tool is dimmed while it can't run.
  *  `mode` says which entries are persistent modes: only those get `aria-pressed` and stay lit, so a one-shot command
  *  never looks like a mode. The `title` sits on the wrapper, where a disabled button can still show it. */
-export function ToolStrip<T extends string>({ label, groups, pressed, mode, on, pick }: {
-  label: string; groups: Partial<Record<T, ToolDef>>[]; pressed: (id: T) => boolean; mode: (id: T) => boolean; on: (t: ToolDef) => boolean; pick: (id: T) => void;
+export function ToolStrip<T extends string>({ label, groups, names, pressed, mode, on, pick }: {
+  label: string; names?: string[]; groups: Partial<Record<T, ToolDef>>[]; pressed: (id: T) => boolean; mode: (id: T) => boolean; on: (t: ToolDef) => boolean; pick: (id: T) => void;
 }) {
   const busy = useApp((s) => !!s.loading || !!s.busy);
   return (
     <div className="tools" role="toolbar" aria-label={label}>
       {groups.map((group, i) => (
         <div key={i} className="tgroup">
+          {names?.[i] && <span className="tcap" aria-hidden="true">{names[i]}</span>}
           {(Object.keys(group) as T[]).map((id) => {
             const t = group[id]!;
             return (
@@ -173,7 +174,7 @@ export function ToolStrip<T extends string>({ label, groups, pressed, mode, on, 
 
 export function PolyToolStrip() {
   const tool = useApp((s) => s.docTool), moving = useApp((s) => !!s.docMove), knifing = useApp((s) => !!s.docKnife), counts = useCounts();
-  return <ToolStrip label="Poly Doc tools" groups={POLY_TOOLS} pressed={(id) => (id === 'move' ? moving : id === 'knife' ? knifing : tool === id)} mode={(id) => id === 'move' || id === 'knife'} on={(t) => t.on(counts)} pick={(id) => void runTool(id)} />;
+  return <ToolStrip label="Poly Doc tools" names={['Clean', 'Shape', 'Loops']} groups={POLY_TOOLS} pressed={(id) => (id === 'move' ? moving : id === 'knife' ? knifing : tool === id)} mode={(id) => id === 'move' || id === 'knife'} on={(t) => t.on(counts)} pick={(id) => void runTool(id)} />;
 }
 
 /** Photoshop's options bar: the current tool, then what it selects (the Mode group), then its settings and what it last

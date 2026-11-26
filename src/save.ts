@@ -23,7 +23,7 @@ export function resetCache(c: SaveCache) { c.path = null; c.auto = false; c.rev 
 export const cacheFits = (c: SaveCache, path: string | null) => c.rev != null && c.rev > 0 && (path !== null ? c.path === path : c.auto && c.path !== null);
 
 /** What a save sends: the blobs whose bytes changed (and a `rev`/`keep` pair when the file can take them). */
-export interface PreparedSave {
+interface PreparedSave {
   keep: string[];
   blobs: [string, Uint8Array][];
   /** Bytes written, for the status bar. */
@@ -33,7 +33,7 @@ export interface PreparedSave {
   next: { path: string | null; auto: boolean; keys: Map<string, string>; names: Map<string, string[]> };
 }
 
-export interface PrepareOpts {
+interface PrepareOpts {
   /** `reuse`: the cache belongs to the file being written, so unchanged blobs are only named. `full`: make every byte,
    *  as a fresh file (or a retry after the file moved on) needs. */
   reuse: boolean;

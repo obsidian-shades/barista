@@ -24,7 +24,7 @@ export async function loadAlphas(): Promise<AlphaInfo[]> {
     });
   return loading;
 }
-export const alphaUrl = (a: AlphaInfo) => `${BASE}${a.file}`;
+const alphaUrl = (a: AlphaInfo) => `${BASE}${a.file}`;
 export const alphaThumbUrl = (a: AlphaInfo) => `${BASE}${a.thumb}`;
 
 /** A stamp's coverage (0..1) at image coords (u, v), bilinear; outside the image is empty. The dab uses this for every

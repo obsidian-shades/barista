@@ -1,8 +1,9 @@
 // Fixed pieces of the shell: the selection modes (in the options bar) and the display modes (in the view header), the
 // menu at the pointer, the status bar.
-import type { ReactNode } from 'react';
+import { useEffect, useReducer, type ReactNode } from 'react';
+import { ago } from './MenuBar';
 import { healthColor } from '../health';
-import { closeMenu, displayChoices, setPaint, setSelectMode, texSet, useApp, type FillBy, type SelectMode } from '../store';
+import { closeMenu, displayChoices, openAgent, setPaint, setSelectMode, texSet, useApp, type FillBy, type SelectMode } from '../store';
 import { ICON } from '../ui/Icon';
 
 /* The modes carry icons as well as names: a pro app's option bar is read at a glance, and the same vocabulary has to
@@ -13,7 +14,7 @@ const MODE_ICON: Record<SelectMode, ReactNode> = {
 const MODE_NAMES: [SelectMode, string, string][] = [['vert', 'Vertex', '1'], ['edge', 'Edge', '2'], ['face', 'Face', '3'], ['island', 'Island', '4']];
 /** Blender's select mode buttons, in the same slot in every workspace that has mesh selection. Poly Doc has no UV
  *  islands, so its Island button is disabled rather than dropped: the row never changes width or position. */
-export function SelectModes() {
+function SelectModes() {
   const m = useApp((s) => s.selectMode), doc = useApp((s) => s.workspace === 'doc'), rig = useApp((s) => s.workspace === 'rig');
   return (
     <span className="seg modes" role="group" aria-label="Select mode" title="What a click selects (1–4)">
@@ -130,26 +131,34 @@ export function StatusBar() {
     const ts = texSet(s.activePart);
     return `${s.parts[s.activePart].name} · ${ts.layers[ts.active]?.name ?? 'Layer'}`;
   });
+  const autoAt = useApp((s) => (s.saved ? null : s.autoAt)), [, tick] = useReducer((n: number) => n + 1, 0);
+  const agentClients = useApp((s) => s.agentClients), agentLast = useApp((s) => s.agentLast);
+  useEffect(() => { const t = setInterval(tick, 30000); return () => clearInterval(t); }, []);
+  // the file's own triangles in every workspace (the unwrap drops degenerate ones, so its count ran a few short)
+  const tris = +mesh.split(',')[1];
+  const triLine = tris > 0 && <span><span className="num">{tris.toLocaleString()}</span> {tris === 1 ? 'triangle' : 'triangles'}</span>;
   return (
     <div className="status">
       {/* Only a problem belongs in the status bar: a working engine is not news. */}
       {server === 'down' && <span className="dot down" title={error ?? 'Engine not reachable: run `pnpm server`'}>Engine offline</span>}
       {doc ? <>
         <span><span className="num">{(+mesh.split(',')[0]).toLocaleString()}</span> {+mesh.split(',')[0] === 1 ? 'polygon' : 'polygons'}</span>
-        <span><span className="num">{(+mesh.split(',')[1]).toLocaleString()}</span> {+mesh.split(',')[1] === 1 ? 'triangle' : 'triangles'}</span>
+        {triLine}
       </> : paint ? <>
         {painting && <span>{painting}</span>}
-        {stats && <span><span className="num">{stats.tris.toLocaleString()}</span> {stats.tris === 1 ? 'triangle' : 'triangles'}</span>}
+        {triLine}
       </> : stats && <>
-        <span><span className="num">{stats.tris.toLocaleString()}</span> {stats.tris === 1 ? 'triangle' : 'triangles'}</span>
-        <span><span className="num">{stats.islands}</span> {stats.islands === 1 ? 'island' : 'islands'}</span>
-        <span>stretch <span className="num">{pct(stats.mean_stretch)}</span></span>
+        {triLine}
+        {uv && <span><span className="num">{stats.islands}</span> {stats.islands === 1 ? 'island' : 'islands'}</span>}
+        {uv && <span>stretch <span className="num">{pct(stats.mean_stretch)}</span></span>}
       </>}
       {edited && uv && <span title="UVs moved by hand since the last unwrap; Auto Unwrap starts over">edited by hand</span>}
+      {autoAt && !saving && <span title="Unsaved work is kept in the autosave folder (File › Recover autosave…); Ctrl+S saves the project">Autosaved {ago(autoAt) === 'now' ? 'just now' : `${ago(autoAt)} ago`}</span>}
       {saving && <span className="busy" title="The project is being written; the tools stay usable">{saving}</span>}
       {busy && <span className="busy">{busy}</span>}
       {notice && !busy && <span title={notice}>{notice}</span>}
       {error && server !== 'down' && <span className="err" title={error}>{error}</span>}
+      {agentClients > 0 && <button className="mcp" onClick={openAgent} title={`MCP bridge live — ${agentClients} editor connection${agentClients === 1 ? '' : 's'}${agentLast ? ` · last: ${agentLast}` : ''}. Click for the setup.`}>MCP</button>}
       <span className="build">v{__VERSION__}</span>
     </div>
   );

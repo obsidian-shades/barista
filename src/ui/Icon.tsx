@@ -7,7 +7,7 @@
 // use for that job (Blender, Maya, Photoshop, Illustrator, Substance); docs/icons.md lists which. Rendered at 18 px.
 import type { ReactNode } from 'react';
 
-export type IconName = 'eye' | 'eye-off' | 'checker' | 'chevron' | 'close' | 'plus' | 'trash' | 'duplicate' | 'layers' | 'cursor' | 'lock' | 'folder' | 'fullscreen' | 'mark';
+type IconName = 'eye' | 'eye-off' | 'checker' | 'chevron' | 'close' | 'plus' | 'trash' | 'duplicate' | 'layers' | 'cursor' | 'lock' | 'folder' | 'fullscreen' | 'mark';
 
 const FILLED: Record<IconName, ReactNode> = {
   eye: <path fillRule="evenodd" d="M10 4.4c-4.5 0-7.8 4.4-8.6 5.6.8 1.2 4.1 5.6 8.6 5.6s7.8-4.4 8.6-5.6c-.8-1.2-4.1-5.6-8.6-5.6Zm0 9a3.4 3.4 0 1 1 0-6.8 3.4 3.4 0 0 1 0 6.8Z" />,

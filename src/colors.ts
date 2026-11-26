@@ -28,7 +28,7 @@ const INK = ['#0f6f8f', '#2aa8a0', '#f7e6b0', '#f4a582', '#c2185b', '#232323'];
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Cells across the atlas at this paint resolution. */
-export const cellsOf = (kind: UVMap, resolution: number) =>
+const cellsOf = (kind: UVMap, resolution: number) =>
   kind === 'grid' || kind === 'arrows' ? clamp(Math.round(resolution / 256), 2, 16) : clamp(Math.round(resolution / 16), 4, 256);
 
 export function uvMapCanvas(kind: UVMap, resolution = 1024) {

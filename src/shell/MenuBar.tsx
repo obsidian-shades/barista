@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import {
   clearRecent, clearSeams, clearSelection, cutSelection, deselectPaint, displayChoices, fillPaintSelection, flipSel, growPaintSelection, pickRefImage, setRefImage, invertPaintSelection, invertSelection,
   loadShape, openExport, openProject, openRecent, saveProject, selectAllPaint, setAskOnOpen, setDisplay, setTriangulate, pinSelected, unwrapSelected, pickFile, pickReplaceModel, redo, repack, rotateSel, selectAll, selectEdgeLoop, selectLinked,
-  stitchSelection, undo, undoPaint, redoPaint, undoRig, redoRig, unwrap, useApp, viewOp, pointer, openAbout,
+  stitchSelection, undo, undoPaint, redoPaint, undoRig, redoRig, unwrap, useApp, viewOp, pointer, openAbout, openPrefs, openShortcuts, openAgent,
 } from '../store';
 import { EXPORT_TARGETS, targetTitle } from '../exporting';
 import { Icon, Mark } from '../ui/Icon';
@@ -114,6 +114,8 @@ export function MenuBar() {
               <Item onSelect={redo} disabled={!canRedo} kbd="Ctrl+Shift+Z">{doc ? 'Redo mesh edit' : 'Redo UV or mesh edit'}</Item>
             </>
           )}
+          <Sep />
+          <Item onSelect={openPrefs}>Preferences…</Item>
         </Menu>
         <Menu label="Select">
           {paint ? (
@@ -135,7 +137,7 @@ export function MenuBar() {
             </>
           )}
         </Menu>
-        {!doc && !paint && (
+        {workspace === 'uv' && (
           <>
             <Menu label="Edge">
               <Item onSelect={cutSelection} disabled={none} kbd="C">Cut (make a seam)</Item>
@@ -180,6 +182,9 @@ export function MenuBar() {
           <Item onSelect={() => setRefImage(null)} disabled={!hasRef}>Close reference</Item>
         </Menu>
         <Menu label="Help">
+          <Item onSelect={openShortcuts} kbd="?">Keyboard shortcuts…</Item>
+          <Item onSelect={openAgent}>AI agents (MCP)…</Item>
+          <Sep />
           <Item onSelect={openAbout}>About Barista…</Item>
         </Menu>
       </M.Root>

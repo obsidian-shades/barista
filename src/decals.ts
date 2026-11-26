@@ -1,7 +1,7 @@
 // The decal shelf: the Stickers tab's transparent marks shipped with the app (public/assets/decals, drawn by
 // tools/stickers.mjs) plus PNGs imported this session, and the Geometry tab's reliefs. A decal is an image and its aspect; Van Gogh projects it onto the model in the layer stack,
 // so it paints and exports like any other layer.
-import { decodeImage, type MapPixels } from './materials';
+import { decodeImage, slug, type MapPixels } from './materials';
 import { isLine, shapeHeight, slopeStep, type ReliefPixels, type Shape } from './paint';
 
 export interface DecalAsset {
@@ -239,7 +239,6 @@ export function decalPixels(a: DecalAsset): Promise<MapPixels> {
   return job;
 }
 
-const slug = (s: string) => s.toLowerCase().replace(/\.[a-z0-9]+$/i, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'decal';
 
 /** A PNG (or JPEG/WebP) from disk. Keeps its transparent pixels; JPEG marks are boxed by their own colour. */
 export async function decalFromFile(file: File): Promise<DecalAsset> {
@@ -250,7 +249,7 @@ export async function decalFromFile(file: File): Promise<DecalAsset> {
     width = bmp.width; height = bmp.height; bmp.close();
   } catch { /* the decode path reports a bad image when it is placed */ }
   return {
-    id: `user-${slug(file.name)}-${Date.now().toString(36)}`,
+    id: `user-${slug(file.name.replace(/\.[a-z0-9]+$/i, ''), 'decal')}-${Date.now().toString(36)}`,
     name: file.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' '),
     category: 'Imported', tags: ['imported', 'custom'], file: URL.createObjectURL(file), width, height,
     tint: '#ffffff', license: 'user-provided', source: 'Local file',

@@ -56,6 +56,8 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
 
 /* Workspace: 3D | UV | dock */
 .work { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 300px; min-height: 0; }
+.work.start { position: relative; grid-template-columns: 1fr; }
+.work.start .recent button .formats { flex: none; }
 .space { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; } /* the options bar may wrap instead of clipping */
 
 /* The dividers (espresso's dock resizer): a 6 px strip; a hairline of accent on hover, not a blue bar. */
@@ -67,6 +69,7 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
 .tools .tgroup { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line-2); }
 .tools .tgroup:last-child { border-bottom: 0; }
 .tools .toolslot { display: flex; }
+.tools .tcap { font-size: 8px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); line-height: 12px; }
 .tools button { width: 30px; height: 30px; min-height: 0; padding: 0; justify-content: center; color: var(--icon); border-color: transparent; }
 .tools button:hover:not(:disabled) { background: var(--plate); border-color: var(--plate-line); color: var(--fg); }
 .tools button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--fg); }
@@ -93,6 +96,7 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
 .options label input[type="range"] { margin: 0 2px; }
 .options > .hint, .options > .note { display: flex; align-items: center; height: 38px; padding: 0 12px; border-right: 1px solid var(--line); font-size: var(--fs-s); }
 .options .hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 60px; max-width: 48ch; }
+.options > .hint:last-child { flex: 1 1 0; max-width: none; border-right: 0; } /* the closing hint takes the room that is left instead of ending in … */
 .options .note, .options .fixnote { color: var(--fg); }
 .options > .hint.note { min-width: 0; background: transparent; box-shadow: inset 2px 0 var(--accent); }
 .options > .maskbadge { align-self: center; margin: 0 12px; }
@@ -287,8 +291,27 @@ button.primary kbd { color: var(--accent-ink); padding-left: 12px; }
 .about-head .hint { font-size: var(--fs-xs); color: var(--muted); }
 .about-body { padding: 14px 16px; overflow-y: auto; display: grid; gap: 8px; align-content: start; }
 .about-body ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: var(--fs-s); line-height: 1.45; }
+.about-body .keys { margin: 0 0 6px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 16px; font-size: var(--fs-xs); }
+.about-body .keys > div { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.about-body .keys dt { flex: 0 0 auto; font-family: var(--num); color: var(--fg); white-space: nowrap; }
+.about-body .keys dd { margin: 0; color: var(--muted); min-width: 0; }
+.about-dialog:has(.keys) { width: min(760px, calc(100vw - 48px)); }
+.personas button .stage { width: 5px; height: 5px; margin-left: 6px; border-radius: 50%; background: var(--ok); }
 .about-body code { font-size: 11px; color: var(--fg); }
 .about-body .hint { font-size: var(--fs-xs); color: var(--muted); line-height: 1.45; }
 .about-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; background: var(--chrome); border-top: 1px solid var(--line); border-radius: 0 0 var(--r-m) var(--r-m); }
 .about-foot .hint { margin-right: auto; font-size: var(--fs-xs); }
 .about-foot .primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+/* Help › AI agents: the MCP bridge's setup and live state. */
+.agent-dialog { width: min(720px, calc(100vw - 48px)); }
+.agent-state { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-s); }
+.agent-state .agent-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+.agent-state .agent-dot.on { background: var(--ok); box-shadow: 0 0 6px #4db36a66; }
+.agent-state .hint { min-width: 0; }
+.agent-code { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--panel-inset); color: var(--fg); font: 11px/1.5 var(--num); white-space: pre-wrap; user-select: all; }
+.agent-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.agent-tools { display: flex; flex-wrap: wrap; gap: 5px; }
+.agent-tools code { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-inset); color: var(--fg); font: 10.5px var(--num); }
+.status .mcp { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; height: 18px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--muted); font: 10px var(--num); }
+.status .mcp:hover { color: var(--fg); border-color: var(--float-line); }
+.status .mcp::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--ok); }

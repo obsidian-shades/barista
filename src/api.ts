@@ -34,7 +34,7 @@ export interface IslandIn { positions: number[]; uvs: number[] }
 export interface PartIn { name: string; soup: Float32Array; seams: number[]; poly?: Int32Array; symmetry?: number[] }
 /** A part after a seam change (engine/src/edit.rs): its output as the editor holds it, every seam now, the edges
  *  toggled since its UVs were made, and the pinned corners. */
-export interface ReseamIn {
+interface ReseamIn {
   positions: number[]; uvs: number[]; stretch: number[]; island: number[]; seams: number[]; changed: number[]; pins: number[];
   /** Triangles to unwrap again (U); with `live`, just laid out again around their pins (a pin drag). */
   faces?: number[]; live?: boolean;
@@ -84,7 +84,7 @@ const tauriRaw = async <T>(cmd: string, pack: Blob): Promise<T> => {
   for (let o = 0; o < pack.size; o += 8 << 20) await tauriCall('stage', new Uint8Array(await pack.slice(o, o + (8 << 20)).arrayBuffer()));
   return tauriCall<T>(cmd, {});
 };
-export interface OpenProject { path?: string; recover?: boolean }
+interface OpenProject { path?: string; recover?: boolean }
 /** A save's answer (engine/src/project.rs `Saved`): the file it wrote, the revision it now carries, and whether the
  *  file had moved on since the editor saw it (nothing written: send everything again). */
 export interface SavedProject { path: string | null; rev: number; stale: boolean; written: number }

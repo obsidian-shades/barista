@@ -7,7 +7,7 @@
 // not SVG) into public/assets/decals with its manifest, index.json. Makers, units and numbers are fictional.
 // The glyphs are the SIL OFL faces in tools/fonts. Originals, CC0. `EDGE` overrides the browser's path.
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -153,6 +153,10 @@ S('Receiver', 'rm-arcane-mod7', 'Arcane Arms Mod 7', 1024, 320,
   at(24, 50, 190, I.arcane()) + T(250, 140, 'ARCANE ARMS', { size: 118, ls: 6, max: 750 }) + ln(252, 168, 1000, 168, 4) +
   T(252, 228, 'MOD 7   ·   CAL 5.56×45 MM', { f: 'BB', size: 56, ls: 4, max: 748 }) + T(252, 286, 'NEW ARDEN, TX   ·   U.S.A.', { f: 'BB', size: 42, ls: 10, max: 748 }),
   { notes: 'Two-line receiver roll mark with the maker\'s slash logo.' });
+S('Receiver', 'rm-arcane-cyclops-50', 'Arcane Arms Cyclops 50', 1024, 320,
+  at(24, 50, 190, I.arcane()) + T(250, 140, 'ARCANE ARMS', { size: 118, ls: 6, max: 750 }) + ln(252, 168, 1000, 168, 4) +
+  T(252, 228, 'CYCLOPS 50   ·   CAL .50 BMG', { f: 'BB', size: 56, ls: 4, max: 748 }) + T(252, 286, 'RICHMOND, VA   ·   U.S.A.', { f: 'BB', size: 42, ls: 10, max: 748 }),
+  { tags: ['rifle', 'sniper', 'arcane'], notes: 'The Mod 7 mark for the maker\'s .50 calibre rifle.' });
 S('Receiver', 'rm-kestrel', 'Kestrel K19 Slide', 1024, 256,
   at(16, 58, 150, I.bird()) + T(190, 112, 'KESTREL ORDNANCE WORKS', { size: 86, ls: 3, max: 820 }) + T(192, 196, 'K19  ·  9×19 MM  ·  SEMI-AUTOMATIC', { f: 'BB', size: 56, ls: 5, max: 818 }),
   { tags: ['slide', 'pistol'], notes: 'Pistol slide roll mark: maker, model and calibre.' });
@@ -499,12 +503,17 @@ await Promise.all(Array.from({ length: 6 }, async (_, w) => {
   while (next < todo.length) {
     const s = todo[next++], svg = join(tmp, `${s.id}.svg`);
     writeFileSync(svg, page(s));
+    const png = join(OUT, s.file);
+    rmSync(png, { force: true });
     await run(['--headless=new', '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${join(tmp, `p${w}`)}`, '--default-background-color=00000000',
-      `--window-size=${s.width},${s.height}`, '--virtual-time-budget=3000', `--screenshot=${join(OUT, s.file)}`, pathToFileURL(svg).href]);
+      `--window-size=${s.width},${s.height}`, '--virtual-time-budget=3000', `--screenshot=${png}`, pathToFileURL(svg).href]);
+    // msedge.exe can hand off and return before the shot is written: wait for it, or the temp SVG goes first
+    for (let t = 0; t < 300 && !existsSync(png); t++) await new Promise((r) => setTimeout(r, 100));
+    if (!existsSync(png)) throw new Error(`Edge wrote no ${s.file}`);
     process.stdout.write('.');
   }
 }));
-rmSync(tmp, { recursive: true, force: true });
+try { rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* Edge may still hold its profile: a temp folder left behind, not a failed run */ }
 if (!only) {
   const keep = new Set(stickers.map((s) => s.file));
   for (const f of readdirSync(OUT)) if (/\.(png|svg)$/.test(f) && !keep.has(f)) rmSync(join(OUT, f));

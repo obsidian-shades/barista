@@ -161,18 +161,18 @@ export function maskValue(fx: MaskFx | undefined, m: number): number {
   return v;
 }
 /** `maskFx` as the GPU's one vec4 (black, white, gamma, invert). */
-export const maskFx4 = (fx?: MaskFx): [number, number, number, number] => [fx?.black ?? 0, fx?.white ?? 1, fx?.gamma ?? 1, fx?.invert ? 1 : 0];
+const maskFx4 = (fx?: MaskFx): [number, number, number, number] => [fx?.black ?? 0, fx?.white ?? 1, fx?.gamma ?? 1, fx?.invert ? 1 : 0];
 /** A layer: per channel it paints, k values + coverage per texel (row 0 = v 0). A generator layer (`gen`) is a fill of
  *  one value per channel whose coverage the generator makes from the baked maps, again whenever its settings change.
  *  A fill layer (`fill`) holds a material; its pixels are the baked cache, and `mask` applies the layer. */
 /** A layer folder: layers name it by `PaintLayer.folder`; its eye hides them all, collapse only folds the panel
  *  rows (it is not a compositing group: opacity and blend stay per layer). */
-export interface Folder { id: string; name: string; visible: boolean; collapsed: boolean }
+interface Folder { id: string; name: string; visible: boolean; collapsed: boolean }
 /** A layer's non-destructive Levels: input black / white, gamma, output black / white (0..1). Applied to the layer's
  *  content as it composites, never to its pixels, and to color, roughness, metallic and height (normals are not levelled). */
 export interface Levels { lo: number; hi: number; gamma: number; outLo: number; outHi: number }
 export const LEVELS_DEFAULT: Levels = { lo: 0, hi: 1, gamma: 1, outLo: 0, outHi: 1 };
-export function levelValue(fx: Levels, v: number): number {
+function levelValue(fx: Levels, v: number): number {
   const lo = Math.min(fx.lo, fx.hi - 1e-4), hi = Math.max(fx.hi, lo + 1e-4);
   const x = Math.min(1, Math.max(0, (v / 255 - lo) / (hi - lo)));
   const g = Math.pow(x, 1 / Math.max(0.01, fx.gamma));
@@ -318,7 +318,7 @@ function touch(l: PaintLayer | null | undefined, what: Channel | 'mask' | 'clip'
   v[what] = (v[what] ?? 0) + 1;
 }
 /** A layer's stack entry as a project file keeps it (project.ts): everything but the pixels, which go as tiles. */
-export type SavedLayer = Omit<PaintLayer, 'px' | 'mask' | 'gen' | 'ver'> & { gen?: Omit<Gen, 'clip'> & { clip: boolean }; mask: boolean; px: Channel[] };
+type SavedLayer = Omit<PaintLayer, 'px' | 'mask' | 'gen' | 'ver'> & { gen?: Omit<Gen, 'clip'> & { clip: boolean }; mask: boolean; px: Channel[] };
 export interface SavedSet { size: number; channels: Channel[]; active: number; layers: SavedLayer[]; folders?: Folder[]; /** The set has a selection mask saved under `set/<part>/0/sel`. */ sel?: boolean; /** Its composite is saved too (`compMaps`), so opening shows it without compositing the stack. */ comp?: boolean; emit?: number; cut?: number; /** `TexSet.highAo` is saved under `set/<part>/0/ao`. */ highAo?: boolean }
 export const PAINT_TILE = 256;
 /** `px` (n × n texels of `stride` bytes) as tiles of PAINT_TILE² texels, row by row; tiles whose last byte per texel (the
@@ -462,7 +462,7 @@ export function resize(s: TexSet, size: number) {
 }
 
 /** A texel rectangle: x0, y0, x1, y1, inclusive. */
-export type TexRect = [number, number, number, number];
+type TexRect = [number, number, number, number];
 type Rect = TexRect;
 const snapshot = (s: TexSet): State => ({ channels: [...s.channels], layers: s.layers.map((l) => ({ ...l, px: { ...l.px }, mask: l.mask?.slice() })), folders: s.folders?.map((f) => ({ ...f })), active: s.active, sel: s.sel, undoRect: undefined });
 /** Most memory one set's undo steps may hold. */
@@ -483,7 +483,7 @@ export function keep(s: TexSet) {
 }
 /** A selection change only moves the mask: its step can share the layers instead of copying every buffer of every
  *  visible part (island picks are document-wide), which at 4K was hundreds of megabytes per click. */
-export function keepSelection(s: TexSet) {
+function keepSelection(s: TexSet) {
   s.past.push({ channels: s.channels, layers: s.layers.slice(), folders: s.folders, active: s.active, sel: s.sel, undoRect: undefined });
   if (s.past.length > 20) s.past.shift();
   s.future.length = 0;
@@ -623,7 +623,7 @@ function blendedHeight(dst: number, src: number, mode: BlendMode) {
  *  its own order), keeping the active layer the same layer. True when it moved anything. The engine's export sorts
  *  the same way. */
 /** Does this layer paint? Its own eye and opacity, and its folder's eye when it has one. */
-export const layerOn = (s: { layers: PaintLayer[]; folders?: Folder[] }, l: PaintLayer) =>
+const layerOn = (s: { layers: PaintLayer[]; folders?: Folder[] }, l: PaintLayer) =>
   l.visible && l.opacity > 0 && !(l.folder && s.folders?.some((f) => f.id === l.folder && !f.visible));
 export function decalsLast(s: { layers: PaintLayer[]; active: number }) {
   const first = s.layers.findIndex((l) => l.decal);
@@ -1799,7 +1799,7 @@ function sampleMip(chain: MapPixels[], u: number, v: number, fp: number) {
 }
 
 /** A decal's projector: centre, facing, right / up turned by the rotation, size and how deep it reaches. */
-export interface DecalFrame {
+interface DecalFrame {
   cx: number; cy: number; cz: number; nx: number; ny: number; nz: number;
   uxr: number; uyr: number; uzr: number; vxr: number; vyr: number; vzr: number;
   width: number; height: number; depth: number;
@@ -1833,7 +1833,7 @@ export function decalFrame(d: Decal, span: number): DecalFrame {
 const footprints = new WeakMap<TexSet, Map<number, Rect>>();
 /** The paint was put back (undo, a reload, another resolution): the recorded footprints belong to a state that is
  *  gone, so the next decal bake clears its layer whole and starts again. */
-export function forgetDecalFootprints(s: TexSet) { footprints.delete(s); }
+function forgetDecalFootprints(s: TexSet) { footprints.delete(s); }
 /** Zero a layer's channels over a box (a decal's ink is wholly derived from its projector, so clearing is enough). */
 function clearRect(s: TexSet, l: PaintLayer, r: Rect) {
   const n = s.size;
@@ -2088,7 +2088,7 @@ function panelSd(sh: Shape, x: number, y: number, hw: number, hh: number) {
   return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
 }
 /** Whether (x, y) lies on a panel's or pad's border band, which takes the decal's `rim` finish. Engine: `on_rim`. */
-export function onRim(sh: Shape, x: number, y: number, hw: number, hh: number) {
+function onRim(sh: Shape, x: number, y: number, hw: number, hh: number) {
   if (isLine(sh.pattern) || sh.pattern === 'fastener' || sh.border <= 0) return false;
   const sd = panelSd(sh, x, y, hw, hh);
   return sd <= 0 && sd > -sh.border;
@@ -2255,7 +2255,7 @@ export function mapAt(pos: ArrayLike<number>, map: Float64Array, t: number, p: A
   return Number.isNaN(u) || Number.isNaN(v) ? null : [u, v];
 }
 /** How far a shape reaches from its centre (world units): its outline's farthest corner. */
-export function reachOf(sh: Shape, hw: number, hh: number) {
+function reachOf(sh: Shape, hw: number, hh: number) {
   return Math.max(...(sh.outline ?? RECT_OUTLINE).map(([x, y]) => Math.hypot(x * hw, y * hh)));
 }
 
@@ -2503,7 +2503,7 @@ export function bakeRelief(s: TexSet, l: PaintLayer, maps: ReliefPixels, pos: Ar
 
 /** A high-poly mesh to bake from: its triangles, a BVH over them and a normal per corner (the file's own, else
  *  smooth within 30°: a sculpt or a subdivided hard-surface high is smooth, its creases are geometry). */
-export interface HighMesh { bvh: MeshBVH; nrm: ArrayLike<number> }
+interface HighMesh { bvh: MeshBVH; nrm: ArrayLike<number> }
 export function highMesh(parts: { soup: Float32Array; normals?: Float32Array }[]): HighMesh {
   const all = new Float32Array(parts.reduce((a, p) => a + p.soup.length, 0)), nrm = new Float32Array(all.length);
   let at = 0;

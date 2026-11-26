@@ -8,6 +8,10 @@
     "server": "cargo run --release --manifest-path engine/Cargo.toml",
     "build": "tsc && vite build",
     "test": "cargo test --release --manifest-path engine/Cargo.toml",
+    "mcp": "node tools/barista-mcp.mjs",
+    "mcp:check": "node tools/barista-mcp.mjs --check",
+    "agent:check": "node tools/agent.check.mjs",
+    "barista": "node tools/barista-cli.mjs",
     "app": "cargo build --release --manifest-path thumbs/Cargo.toml && tauri dev",
     "app:build": "cargo build --release --manifest-path thumbs/Cargo.toml && tauri build"
   },

@@ -12,7 +12,7 @@ import { boneLength, restMatrix, vertexWeights, type Bone } from './rig.ts';
 /** `poly`: per soup triangle, the file's polygon it came from, and `sides`: per polygon, its corner count (FBX);
  *  absent when the file has triangles only. `normals`: the file's own normals per soup corner (world space), what
  *  Blender shades with (smoothing, sharp edges, custom normals); absent when it has none. */
-export interface PartData { name: string; soup: Float32Array; poly?: Int32Array; sides?: Int32Array; normals?: Float32Array }
+interface PartData { name: string; soup: Float32Array; poly?: Int32Array; sides?: Int32Array; normals?: Float32Array }
 
 /** The parts, and the file's unit in cm (FBX `UnitScaleFactor`; glTF, OBJ and STL are metres): three's loaders hand back
  *  raw coordinates in that unit, and the export writes it back so the model comes back at its own size. */
@@ -99,7 +99,7 @@ export interface ExportPart { name: string; material: string; out: PartOut; uv: 
 /** glTF's metal / rough material: base colour, the ORM pack (R occlusion, G roughness, B metallic: glTF's own
  *  metallicRoughness and occlusion channels) and an OpenGL normal map; `emissive` the light map, `alpha` when the base
  *  colour's alpha is the painted Opacity (cut out at 0.5, as the editor's alphaTest). */
-export interface GlbMaps { color: string; orm?: string; normal?: string; emissive?: string; emit?: number; alpha?: boolean; cut?: number }
+interface GlbMaps { color: string; orm?: string; normal?: string; emissive?: string; emit?: number; alpha?: boolean; cut?: number }
 
 /** A part as an indexed mesh: positions welded (it imports as one connected mesh), UVs and normals indexed per corner.
  *  Normals are the file's own (`fileN`) where it had them, else smooth across edges flatter than `sharp` degrees and hard
@@ -443,7 +443,7 @@ export function toGlb(parts: ExportPart[], sharp: number, unit: number, bones: B
 }
 
 /** A .glb: the header, the JSON chunk (padded with spaces) and the binary chunk (padded with zeros). */
-export function glbBytes(json: object, chunks: Uint8Array[], binLength: number): Uint8Array<ArrayBuffer> {
+function glbBytes(json: object, chunks: Uint8Array[], binLength: number): Uint8Array<ArrayBuffer> {
   const text = new TextEncoder().encode(JSON.stringify(json)), jl = Math.ceil(text.length / 4) * 4, bl = Math.ceil(binLength / 4) * 4;
   const out = new Uint8Array(12 + 8 + jl + (bl ? 8 + bl : 0)), v = new DataView(out.buffer);
   v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, out.length, true);

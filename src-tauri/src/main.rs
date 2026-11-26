@@ -96,9 +96,15 @@ fn shape(body: String) -> Result<Vec<f32>, String> {
     core_shapes::get(&body).ok_or(format!("no shape called {body}"))
 }
 
+/// The project Windows started the app with (a double-clicked `.barista`: tauri.conf.json `fileAssociations`).
+#[tauri::command]
+fn launch_file() -> Option<String> {
+    std::env::args().skip(1).find(|a| a.to_lowercase().ends_with(".barista"))
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape])
+        .invoke_handler(tauri::generate_handler![unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape, launch_file])
         .run(tauri::generate_context!())
         .expect("couldn't start Barista");
 }

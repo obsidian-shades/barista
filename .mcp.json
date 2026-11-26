@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "barista": {
+      "command": "node",
+      "args": ["tools/barista-mcp.mjs"]
+    }
+  }
+}

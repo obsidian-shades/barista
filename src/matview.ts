@@ -4,13 +4,14 @@
 // the model is lit, and texture space no island covers stays the dark ground it's drawn on (two tones with the darker
 // view round the square).
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import type { TexSet } from './paint';
 
 /** The bundled plate for the material view: one strong key and a dark falloff, neutral (no sky or ground tint), so planes
  *  read light or dark by where they face, as in Substance's view. */
 export const PAINT_HDRI = '/assets/hdri/studio_small_04_1k.hdr';
 /** Texture space no island covers, in the material view. */
-export const EMPTY = '#3a3b3d';
+const EMPTY = '#3a3b3d';
 /** The material view's light: `sun` the strength of the key that casts the shadow, on top of the environment (alone it's
  *  too even to throw one); `mean` the environment's mean brightness once calibrated (plates come at any exposure,
  *  Substance's are made for exposure 0); `key` where the key comes from, upper front left of the model as a product
@@ -36,6 +37,14 @@ export function resetLight() {
  *  count that moves when it changes. */
 export const env: { tex: THREE.Texture | null; sun: THREE.Vector3; scale: number; rot: THREE.Euler; ver: number } = { tex: null, sun: look.key.clone(), scale: 1, rot: new THREE.Euler(), ver: 0 };
 
+let envLoading: Promise<void> | null = null;
+/** Load the paint studio plate on demand: the agent preview must not depend on the workspace's picked environment
+ *  (Van Gogh only mounts its own PaintStudio when no HDRI is set, so `env` stayed empty after a scene used one). */
+export async function ensurePaintEnv() {
+  if (env.tex) return;
+  envLoading ??= new RGBELoader().loadAsync(PAINT_HDRI).then((tex) => { tex.mapping = THREE.EquirectangularReflectionMapping; setEnv(tex); });
+  await envLoading;
+}
 export function setEnv(tex: THREE.Texture) {
   env.tex = tex;
   relight();
@@ -98,11 +107,12 @@ export function fillOf(lift: number) {
 }
 /** The set's PBR material, as the 3D view draws it. */
 function materialOf(s: TexSet, ao: boolean) {
-  const pbr = s.channels.includes('rough'), normal = s.channels.includes('normal');
+  const pbr = s.channels.includes('rough'), normal = s.channels.includes('normal'), emit = s.channels.includes('emissive');
   return new THREE.MeshStandardMaterial({
     map: s.color, side: THREE.DoubleSide, aoMap: ao && s.aoTex ? s.aoTex : null,
     ...(pbr ? { roughnessMap: s.orm, metalnessMap: s.orm, roughness: 1, metalness: 1 } : { roughness: 0.3, metalness: 0 }),
     ...(normal ? { normalMap: s.normal } : {}),
+    ...(emit ? { emissiveMap: s.emissive, emissive: new THREE.Color('#ffffff'), emissiveIntensity: s.emit ?? 1 } : {}),
   });
 }
 /** `mesh` in the shared light and environment (and Lift's fill), on the empty-texture ground. */
@@ -165,6 +175,89 @@ export async function modelShot(parts: { set: TexSet | null; positions: ArrayLik
   return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
 }
 const shots = new WeakMap<TexSet, { key: string; uvs: ArrayLike<number>; cv: HTMLCanvasElement }>();
+
+/** A product shot for the agent bridge (and, later, a Render button): the visible model in its paint, from any angle,
+ *  with a shadow on a seamless floor. Separate from the Explorer thumbnail, which is a square at a fixed angle.
+ *  `yaw` turns the camera round the model (+X side at 0, +Z front at π/2), `pitch` lifts it; `zoom` > 1 moves closer. */
+export interface PreviewOpts {
+  width?: number; height?: number; yaw?: number; pitch?: number; zoom?: number;
+  bg?: string; lift?: number; shadow?: boolean;
+  parts?: { set: TexSet | null; positions: ArrayLike<number>; uvs: ArrayLike<number> }[];
+}
+export async function previewShot(parts: PreviewOpts['parts'], opts: PreviewOpts = {}) {
+  if (!env.tex || !parts?.length) return null;
+  const width = Math.max(64, Math.min(4096, Math.round(opts.width ?? 1600)));
+  const height = Math.max(64, Math.min(4096, Math.round(opts.height ?? 900)));
+  const r = rendererOf(Math.max(width, height));
+  r.setSize(width, height, false);
+  const pm = pmremOf(r, env.tex), group = new THREE.Group(), box = new THREE.Box3();
+  for (const p of parts) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(p.positions), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(p.uvs), 2));
+    geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    box.union(geo.boundingBox!);
+    const mesh = new THREE.Mesh(geo, p.set ? materialOf(p.set, false) : new THREE.MeshStandardMaterial({ color: '#bbbbbb', roughness: 0.5, side: THREE.DoubleSide }));
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  const sphere = box.getBoundingSphere(new THREE.Sphere()), c = sphere.center, radius = sphere.radius || 1;
+  const fov = 32, aspect = width / height;
+  const hfov = 2 * Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
+  const yaw = opts.yaw ?? 0.92, pitch = opts.pitch ?? 0.16;
+  const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).normalize();
+  // Fit the box in the camera's own frame: a long, thin gun fills the width instead of being sized by its bounding
+  // sphere (which a 3/4 view of a 3 m rifle would leave at half the frame).
+  const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), dir).normalize();
+  const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+  const tanH = Math.tan(hfov / 2), tanV = Math.tan((fov * Math.PI) / 360);
+  let fit = radius;
+  for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) {
+    const q = new THREE.Vector3(x, y, z).sub(c);
+    const depth = q.dot(dir);
+    fit = Math.max(fit, depth + Math.abs(q.dot(right)) / tanH, depth + Math.abs(q.dot(up)) / tanV);
+  }
+  const dist = (fit * 1.06) / Math.max(0.2, opts.zoom ?? 1);
+  const cam = new THREE.PerspectiveCamera(fov, aspect, radius * 0.01, radius * 30);
+  cam.position.copy(c).addScaledVector(dir, dist);
+  cam.lookAt(c);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(opts.bg ?? '#0b0d10');
+  scene.environment = pm;
+  const f = fillOf(opts.lift ?? 0.55);
+  scene.environmentIntensity = f.env;
+  scene.environmentRotation.copy(env.rot);
+  const sun = new THREE.DirectionalLight('#ffffff', look.sun * 1.15), fill = new THREE.DirectionalLight('#ffffff', f.sun);
+  sun.position.copy(env.sun).multiplyScalar(radius * 4).add(c);
+  fill.position.copy(f.dir).multiplyScalar(radius * 3).add(c);
+  sun.target.position.copy(c);
+  scene.add(sun, sun.target, fill, group);
+  let ground: THREE.Mesh | null = null;
+  if (opts.shadow !== false) {
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera as THREE.OrthographicCamera;
+    sc.left = -radius * 1.8; sc.right = radius * 1.8; sc.top = radius * 1.8; sc.bottom = -radius * 1.8;
+    sc.near = radius * 0.01; sc.far = radius * 12;
+    sun.shadow.bias = -0.0002;
+    ground = new THREE.Mesh(new THREE.PlaneGeometry(radius * 12, radius * 12), new THREE.ShadowMaterial({ color: '#000000', opacity: 0.38 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(c.x, box.min.y - radius * 0.004, c.z);
+    ground.receiveShadow = true;
+    scene.add(ground);
+  }
+  r.render(scene, cam);
+  group.traverse((o) => { if (o instanceof THREE.Mesh && o.geometry) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
+  if (ground) { ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); }
+  const blob = await new Promise<Blob | null>((done) => r.domElement.toBlob(done, 'image/png'));
+  r.shadowMap.enabled = false;
+  r.setSize(256, 256, false);
+  return blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+}
+
 
 /** Part set `s`'s UV layout drawn in its material and the shared light, `s.size` square (top row v = 1); null until the
  *  environment has loaded. Kept until the paint, the UVs, the AO or the light change. */

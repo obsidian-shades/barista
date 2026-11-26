@@ -1,4 +1,5 @@
 import { showWorkspace, useApp, type Workspace } from '../store';
+import { hasSet } from '../paint';
 import type { ReactNode } from 'react';
 import { dot, dots, ico } from '../ui/Icon';
 
@@ -19,12 +20,18 @@ export function AppTabs() {
   const source = useApp((s) => s.source), project = useApp((s) => s.project);
   const unsaved = useApp((s) => !s.saved);
   const label = project ? project.split(/[\\/]/).pop() : source;
+  // how far the model has come down the pipeline: a dot on each stage that is done
+  const done: Partial<Record<Workspace, string | false>> = {
+    uv: useApp((s) => s.parts.length > 0 && s.uvs.length > 0 && s.parts.every((p, i) => !p.stale && !!s.uvs[i]?.length)) && 'Every part is unwrapped',
+    paint: useApp((s) => (s.paintRev, s.parts.some((p) => hasSet(p.soup)?.layers.some((l) => Object.keys(l.px).length > 0 || !!l.fill || !!l.decal || !!l.gen || !!l.bevel)))) && 'Painted',
+    rig: useApp((s) => s.rig.bones.length > 0) && 'Rigged',
+  };
   return (
     <header className="apptabs">
       <div className="personas" role="tablist" aria-label="Workspace">
         {TABS.map(([id, label, icon]) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => showWorkspace(id)}>
-            {icon}{label}
+            {icon}{label}{done[id] && <span className="stage" title={done[id] as string} />}
           </button>
         ))}
       </div>

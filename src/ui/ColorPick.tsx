@@ -9,10 +9,10 @@ import { rememberColor, useApp } from '../store';
 import { ICON } from './Icon';
 
 type Hsv = [number, number, number];
-const hexOf = (rgb: number[]) => `#${rgb.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`;
-const rgbOf = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) || 0) as [number, number, number];
+export const hexOf = (rgb: number[]) => `#${rgb.map((c) => Math.max(0, Math.min(255, Math.round(c))).toString(16).padStart(2, '0')).join('')}`;
+export const rgbOf = (hex: string) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16) || 0) as [number, number, number];
 /** "#abc", "abc", "AABBCC", "#aabbcc" → "#aabbcc", or null. */
-export function parseHex(text: string) {
+function parseHex(text: string) {
   let h = text.trim().replace(/^#/, '');
   if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map((c) => c + c).join('');
   return /^[0-9a-f]{6}$/i.test(h) ? `#${h.toLowerCase()}` : null;

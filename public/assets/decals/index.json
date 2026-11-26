@@ -24,6 +24,29 @@
       "source": "Barista original"
     },
     {
+      "id": "rm-arcane-cyclops-50",
+      "name": "Arcane Arms Cyclops 50",
+      "category": "Receiver",
+      "tags": [
+        "engrave",
+        "roll mark",
+        "receiver",
+        "gun",
+        "rifle",
+        "sniper",
+        "arcane"
+      ],
+      "notes": "The Mod 7 mark for the maker's .50 calibre rifle.",
+      "file": "rm-arcane-cyclops-50.png",
+      "width": 1024,
+      "height": 320,
+      "tint": "#b9bdc2",
+      "engrave": 0.5,
+      "size": 16,
+      "license": "CC0-1.0",
+      "source": "Barista original"
+    },
+    {
       "id": "rm-kestrel",
       "name": "Kestrel K19 Slide",
       "category": "Receiver",

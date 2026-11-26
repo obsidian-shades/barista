@@ -41,7 +41,7 @@ export type MaterialPixels = Partial<Record<MapKind, MapPixels>>;
 
 /** Nine display groups replace the 30+ source-category names on the shelf. The exact category is
  *  still searchable and shown in a tile's tooltip; this is only the browse hierarchy. */
-export type MaterialGroup = 'metal' | 'wood' | 'stone' | 'tile' | 'surface' | 'fabric' | 'polymer' | 'organic' | 'other';
+type MaterialGroup = 'metal' | 'wood' | 'stone' | 'tile' | 'surface' | 'fabric' | 'polymer' | 'organic' | 'other';
 export const MATERIAL_GROUPS: [MaterialGroup, string][] = [
   ['metal', 'Metal'],
   ['wood', 'Wood'],
@@ -231,7 +231,7 @@ const SLOTS: [MapKind, RegExp][] = [
   ['height', /(height|displacement|disp)/i],
 ];
 
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'material';
+export const slug = (s: string, or: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || or;
 
 /** Build an asset from a folder of maps. The maps become object URLs, so the folder is read once. */
 export async function materialFromFiles(name: string, files: File[]): Promise<MaterialAsset | null> {
@@ -255,10 +255,21 @@ export async function materialFromFiles(name: string, files: File[]): Promise<Ma
     width = bmp.width; height = bmp.height; bmp.close();
   } catch { /* the decode path will report a real error if the file is bad */ }
   return {
-    id: `user-${slug(name)}-${Date.now().toString(36)}`,
+    id: `user-${slug(name, 'material')}-${Date.now().toString(36)}`,
     name, category: 'Imported', library: 'import', tags: ['imported', 'local'],
     width, height, normal, maps,
     license: 'user-provided', source: 'Local folder', thumb: maps.basecolor,
   };
 }
 
+
+/** The shelf's memory (localStorage): the materials used last (newest first, 12) and the starred ones. The shelf leads
+ *  with them, so a gun's finishes are not behind 4,000 bricks. */
+const kept = (key: string): string[] => { try { return JSON.parse(localStorage.getItem(key) ?? '[]') as string[]; } catch { return []; } };
+const keep = (key: string, ids: string[]) => { try { localStorage.setItem(key, JSON.stringify(ids)); } catch { /* private mode, Node */ } };
+let recentIds = kept('matRecent'), favIds = kept('matFav');
+export const shelfMemory = () => ({ recent: recentIds, fav: favIds });
+/** One string that changes when either list does: a cheap thing for the shelf to subscribe to. */
+export const shelfMemoryKey = () => `${favIds.join()}|${recentIds.join()}`;
+export function noteMaterialUsed(id: string) { recentIds = [id, ...recentIds.filter((x) => x !== id)].slice(0, 12); keep('matRecent', recentIds); }
+export function toggleMaterialFav(id: string) { favIds = favIds.includes(id) ? favIds.filter((x) => x !== id) : [id, ...favIds]; keep('matFav', favIds); }

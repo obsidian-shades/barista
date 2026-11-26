@@ -200,7 +200,7 @@ export function gpuPreviewCanvas(part: number): HTMLCanvasElement | null {
 }
 
 /** End the preview and hand the recorded points back for the authoritative CPU replay. */
-export function gpuEnd(): Point[] {
+function gpuEnd(): Point[] {
   if (!session) return [];
   const points = session.points;
   dispose(session);

@@ -3,7 +3,7 @@
 // (engine/src/texture/mod.rs): which channels are packed, the normal convention and the colour spaces.
 import type { ExportTarget } from './store';
 
-export interface MapSpec {
+interface MapSpec {
   file: string;
   /** What the pixels hold. */
   holds: string;
@@ -11,7 +11,7 @@ export interface MapSpec {
   when?: string;
 }
 
-export interface TargetInfo {
+interface TargetInfo {
   id: ExportTarget;
   label: string;
   target: string;

@@ -1,11 +1,10 @@
 // The app's questions, in the export dialog's frame: how to open a model (paint resolution, workspace, unwrap settings) and
 // what to do with unsaved changes before the document is replaced or the window closes (store `ask`, `answerAsk`).
 import { useEffect, useState } from 'react';
-import { answerAsk, setAskOnOpen, TEXTURE_RESOLUTIONS, useApp, type OpenOpts, type Workspace } from '../store';
+import { answerAsk, setAskOnOpen, sizeLabel, TEXTURE_RESOLUTIONS, useApp, type OpenOpts, type Workspace } from '../store';
 
 const WORKSPACES: [Workspace, string][] = [['doc', 'Poly Doc'], ['uv', 'UV Magician'], ['paint', 'Van Gogh'], ['rig', 'Geppetto']];
 
-const sizeLabel = (n: number) => (n >= 1024 ? `${n / 1024}K` : `${n}`);
 
 /** Rename a part (F2, or Rename in any right-click menu): its bone follows when it is named after it. */
 function RenameDialog({ name, cancel }: { name: string; cancel: () => void }) {

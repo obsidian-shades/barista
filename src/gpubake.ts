@@ -105,7 +105,7 @@ export function gpuBakeReady(n: number) {
   return !!r && failedOn !== r && !r.getContext().isContextLost() && n <= r.capabilities.maxTextureSize;
 }
 
-export interface Kernel {
+interface Kernel {
   /** The shader body after HEAD: sets outColor (RGBA 0..1, read back as bytes) for output uOut. */
   frag: string;
   uniforms: Record<string, unknown>;

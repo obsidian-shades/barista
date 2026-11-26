@@ -4,7 +4,7 @@
 const DB = 'auto-unwrap', STORE = 'recent', MAX = 10, COPY_LIMIT = 64 * 1024 * 1024;
 
 /** `path`: a `.barista` project, which the engine reopens from disk itself. */
-export interface RecentFile { name: string; time: number; size: number; handle?: FileSystemFileHandle; blob?: Blob; path?: string }
+interface RecentFile { name: string; time: number; size: number; handle?: FileSystemFileHandle; blob?: Blob; path?: string }
 type Picker = (o: { types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle[]>;
 type Permission = { queryPermission?: (o: { mode: 'read' }) => Promise<PermissionState>; requestPermission?: (o: { mode: 'read' }) => Promise<PermissionState> };
 

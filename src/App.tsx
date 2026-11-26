@@ -11,17 +11,19 @@ import { Geppetto, RigOptionsBar, RigToolStrip } from './panels/Geppetto';
 import { PaintOptionsBar, PaintToolStrip, VanGogh } from './panels/VanGogh';
 import { AppTabs } from './shell/AppTabs';
 import { AskDialog } from './shell/AskDialog';
+import { Start } from './shell/Start';
 import { BrushMenu } from './shell/BrushMenu';
 import { AboutDialog } from './shell/AboutDialog';
+import { AgentDialog } from './shell/AgentDialog';
 import { ExportDialog } from './shell/ExportDialog';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { PolyOptionsBar, PolyToolStrip, runTool } from './shell/PolyTools';
 import { Resizer } from './shell/Resizer';
 import { UVOptionsBar, UVToolStrip } from './shell/UVTools';
 import {
-  answerAsk, askRenamePart, cancelKnife, confirmKnife, knifeBack, startKnife, confirmDiscard, armBox, cancelDocMove, cancelXform, cancelSymPlane, closeExport, toggleBrush, closeBrush, closeAbout, loadAlphaList, confirmDocMove, dissolveSel, docMoveAxis, setDockWidth, setViewSplit, startDocMove, updateDocMove, clearSelection, closeMenu, confirmXform, connect, edgeMenu, flipSel, invertSelection, openExport, pickFile, saveProject, pinSelected, pointer, redo, repack,
+  answerAsk, askRenamePart, cancelKnife, confirmKnife, knifeBack, startKnife, confirmDiscard, armBox, cancelDocMove, cancelXform, cancelSymPlane, closeExport, toggleBrush, closeBrush, closeAbout, openShortcuts, loadAlphaList, confirmDocMove, dissolveSel, docMoveAxis, setDockWidth, setViewSplit, startDocMove, updateDocMove, clearSelection, closeMenu, confirmXform, connect, edgeMenu, flipSel, invertSelection, openExport, pickFile, saveProject, pinSelected, pointer, redo, repack,
   applySymPlane, setSymMode,
   pieMenu, scaleSel, cutSelection, stitchSelection, selectAll, selectAllPaint, selectLinked, selectLinkedUnder, setSelectMode, startXform, undo, unwrap, unwrapSelected, useApp, viewOp, viewPie, xformKey, xformSnap, openFile, openDropped, type SelectMode,
   activeDecal, duplicateDecal, nudgeDecal, updateDecal,
@@ -89,6 +91,8 @@ function onKey(e: KeyboardEvent) {
   }
   // Ctrl+Shift+E: the export dialog, from every workspace (before the workspace key maps, which claim most keys).
   if (ctrl && k === 'e' && e.shiftKey) return run(() => openExport());
+  // ? or F1: the shortcut sheet, from every workspace
+  if (!ctrl && !e.altKey && (e.key === '?' || k === 'f1')) return run(openShortcuts);
   // Ctrl+S / Ctrl+Shift+S: the project, from every workspace
   if (ctrl && k === 's' && !e.altKey) return run(() => saveProject(e.shiftKey));
   // F2: rename the active part, from every workspace (every right-click menu offers it too)
@@ -281,11 +285,15 @@ export default function App() {
   // a dropped .barista opens like File › Open project…
   useEffect(() => {
     if (!isTauri()) return;
+    // a .barista double-clicked in Explorer starts the app with its path
+    void invoke<string | null>('launch_file').then((p) => { if (p) openDropped([p]); }, () => {});
     const off = getCurrentWebview().onDragDropEvent((e) => { if (e.payload.type === 'drop') openDropped(e.payload.paths); });
     return () => void off.then((f) => f());
   }, []);
   const workspace = useApp((s) => s.workspace), dockW = useApp((s) => s.dockWidth), split = useApp((s) => s.viewSplit), work = useRef<HTMLDivElement>(null);
   const source = useApp((s) => s.source);
+  // nothing open and nothing on its way in: the start screen instead of a workspace with nothing to act on
+  const blank = useApp((s) => !s.parts.length && !s.loading && !s.busy);
   useEffect(() => { document.title = source ? `${source} — Barista` : 'Barista'; }, [source]);
   const rect = () => work.current!.getBoundingClientRect();
   // the panel's divider sets its width; the one between the 3D and UV views their shares of what's left (40 px strip, 2 × 6 px dividers)
@@ -298,8 +306,8 @@ export default function App() {
       <AppTabs />
       {/* one frame for both tools, so switching never moves anything: options bar, then strip | views | panel */}
       <div className="space">
-        {workspace === 'doc' ? <PolyOptionsBar /> : workspace === 'paint' ? <PaintOptionsBar /> : workspace === 'rig' ? <RigOptionsBar /> : workspace === 'render' ? <ShowOptionsBar /> : <UVOptionsBar />}
-        {workspace === 'render' ? (
+        {blank ? <div className="options" /> : workspace === 'doc' ? <PolyOptionsBar /> : workspace === 'paint' ? <PaintOptionsBar /> : workspace === 'rig' ? <RigOptionsBar /> : workspace === 'render' ? <ShowOptionsBar /> : <UVOptionsBar />}
+        {blank ? <Start /> : workspace === 'render' ? (
           <div className="work doc" ref={work} style={{ gridTemplateColumns: `minmax(0, 1fr) 6px ${dockW}px` }}>
             <RenderView />
             {dock}
@@ -327,6 +335,7 @@ export default function App() {
       <ExportDialog />
       <BrushMenu />
       <AboutDialog />
+      <AgentDialog />
       <AskDialog />
       <PopupMenu />
       <Tooltip />
