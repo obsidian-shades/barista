@@ -26,7 +26,7 @@ import {
   pieMenu, scaleSel, cutSelection, stitchSelection, selectAll, selectAllPaint, selectLinked, selectLinkedUnder, setSelectMode, startXform, undo, unwrap, unwrapSelected, useApp, viewOp, viewPie, xformKey, xformSnap, openFile, openDropped, type SelectMode,
   activeDecal, duplicateDecal, nudgeDecal, updateDecal,
   autoRigModel, armRigConstraint, bonesForParts, cancelRigPick, deleteBone, endChain, redoRig, setRigGizmo, setRigMode, setRigTool, undoRig, updateBone,
-  type ViewOp, type XformKind, setPaint, undoPaint, redoPaint, deselectPaint, invertPaintSelection, growPaintSelection, duplicatePickedLayers, addPaintLayer, movePaintLayer, deletePaintLayer, fillPaintSelection, dropMaterials, finishDraw, cancelDraw, undoDrawPoint, type PaintTool, type FillBy,
+  type ViewOp, type XformKind, setPaint, undoPaint, redoPaint, deselectPaint, invertPaintSelection, growPaintSelection, growGeometry, selectLinkedGeometry, duplicatePickedLayers, addPaintLayer, movePaintLayer, deletePaintLayer, fillPaintSelection, dropMaterials, finishDraw, cancelDraw, undoDrawPoint, type PaintTool, type FillBy,
 } from './store';
 import { Tooltip } from './ui/Tooltip';
 
@@ -40,7 +40,7 @@ const NUMPAD: Record<string, [ViewOp, ViewOp?]> = {
 const XFORMS: Record<string, XformKind> = { g: 'move', r: 'rotate', s: 'scale' };
 /** Van Gogh's tool keys, Photoshop's. */
 const PAINT_BY: Record<string, FillBy> = { Digit1: 'face', Digit2: 'surface', Digit3: 'island', Digit4: 'material', Digit5: 'part' };
-const PAINT_KEYS: Record<string, PaintTool> = { m: 'marquee', l: 'lasso', w: 'wand', d: 'decal', b: 'brush', e: 'erase', g: 'bucket', i: 'picker' };
+const PAINT_KEYS: Record<string, PaintTool> = { m: 'marquee', l: 'lasso', w: 'wand', c: 'cage', d: 'decal', b: 'brush', e: 'erase', g: 'bucket', i: 'picker' };
 
 /** Where the mouse is (the pie covers the views, so their own tracking stops), and when Z went down. */
 const mouse = { x: 0, y: 0 };
@@ -144,6 +144,9 @@ function onKey(e: KeyboardEvent) {
       if (k === 'd') return run(deselectPaint);
       if (k === 'i') return run(invertPaintSelection);
       if (e.shiftKey && (k === '=' || k === '+' || k === '-' || k === '_')) return run(() => growPaintSelection(k === '-' || k === '_' ? -4 : 4));
+      // by faces, as Blender's Select More / Less and Select Linked
+      if (k === '=' || k === '-') return run(() => growGeometry(k === '-' ? -1 : 1));
+      if (k === 'l') return run(selectLinkedGeometry);
       if (k === 'j') return run(() => (activeDecal() ? duplicateDecal() : duplicatePickedLayers()));
       if (k === 'm') return run(() => setPaint({ tool: 'mirror' }));
       if (k === 'n' && e.shiftKey) return run(addPaintLayer);

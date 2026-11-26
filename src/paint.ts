@@ -64,6 +64,8 @@ export interface Decal {
   roughness: number;
   metallic: number;
   channels: Channel[];
+  /** Fitted to faces or a part (`fitDecal`): its mask is the shape, so the editor draws no projector frame. */
+  fitted?: boolean;
   /** Mirrored across its own width (flipH) or height (flipV). */
   flipH?: boolean;
   flipV?: boolean;
@@ -200,8 +202,18 @@ function hslApply(rgb: number[], f: { hue: number; sat: number; light: number })
   const [r, g, b] = hp < 1 ? [c, x, 0] : hp < 2 ? [x, c, 0] : hp < 3 ? [0, c, x] : hp < 4 ? [0, x, c] : hp < 5 ? [x, 0, c] : [c, 0, x];
   return [r + m, g + m, b + m];
 }
-export interface PaintLayer { id: number; name: string; visible: boolean; opacity: number; blend?: Partial<Record<Channel, BlendMode>>; px: Partial<Record<Channel, Uint8ClampedArray>>; gen?: Gen; fill?: Fill; decal?: Decal; bevel?: Bevel; mask?: Uint8Array; maskFx?: MaskFx; /** The folder this layer is filed under (its eye hides it with the rest). */ folder?: string; levels?: Levels; filters?: Filter[]; /** Per buffer, bumped when its pixels are written in place (a generator slider, a re-bake, a mask): a buffer's identity alone can't tell a save that its bytes moved. */ ver?: Partial<Record<Channel | 'mask' | 'clip', number>> }
+export interface PaintLayer { id: number; name: string; visible: boolean; opacity: number; blend?: Partial<Record<Channel, BlendMode>>; px: Partial<Record<Channel, Uint8ClampedArray>>; gen?: Gen; fill?: Fill; decal?: Decal; bevel?: Bevel; cage?: Cage; mask?: Uint8Array; maskFx?: MaskFx; /** The folder this layer is filed under (its eye hides it with the rest). */ folder?: string; levels?: Levels; filters?: Filter[]; /** Per buffer, bumped when its pixels are written in place (a generator slider, a re-bake, a mask): a buffer's identity alone can't tell a save that its bytes moved. */ ver?: Partial<Record<Channel | 'mask' | 'clip', number>> }
 export type GenKind = 'edge' | 'dirt' | 'ao';
+/** A cage (an oriented box placed on the model, Substance's box projection): the layer covers the surface inside it,
+ *  fading over `falloff` world units in from its faces (`invert`: outside it). `mask` lays down `tint` / `roughness` /
+ *  `metallic` there; `ribs` / `flutes` / `knurl` are a solid relief in the box's own frame instead (Normal and Height,
+ *  no ink): bands across its long axis every `pitch`, flutes by angle round that axis (as many as fit `pitch` round the
+ *  box's mean half width, so they close up), knurl the two crossed diagonally; each band `width` of its cell wide,
+ *  `depth` world units high (below 0: cut in), across `profile`. Solid, so it runs on round a handle with no seam or
+ *  stretch. `rot` is a quaternion [x, y, z, w]. Engine: `layers::CageSrc`. */
+export type CageKind = 'mask' | 'ribs' | 'flutes' | 'knurl';
+export interface Cage { center: V3; half: V3; rot: [number, number, number, number]; falloff: number; invert: boolean; kind: CageKind; tint: string; roughness: number; metallic: number; pitch: number; width: number; depth: number; profile: Profile }
+type V3 = [number, number, number];
 /** A whole-part bevel faked in the normal map (Substance's / Blender's Bevel): within `radius` (world units) of an edge
  *  sharper than `angle` degrees the normal turns toward the face across it, so a hard-edged low poly shades rounded
  *  (`round`: a circular fillet's normals) or chamfered (`chamfer`: the halfway normal); concave edges too when `concave`. */
@@ -2739,6 +2751,94 @@ export function bakeBevel(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs:
       return 1;
     }, undefined, (_x, _y, _z, i) => {
       nm[i * 4] = (a * 0.5 + 0.5) * 255; nm[i * 4 + 1] = (c * 0.5 + 0.5) * 255; nm[i * 4 + 2] = (z * 0.5 + 0.5) * 255; nm[i * 4 + 3] = 255;
+    });
+  }
+  for (const i of touched) weight[i] = 0;
+  touched.length = 0;
+}
+
+/** A cage's axes in world space: its rotation's columns. */
+export function cageAxes(c: Cage): [V3, V3, V3] {
+  const [x, y, z, w] = c.rot;
+  return [
+    [1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)],
+    [2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)],
+    [2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)],
+  ];
+}
+/** World point (x, y, z) in the cage's frame: its offsets along the box's axes from the centre, into `out`. */
+export function cageLocal(c: Cage, ax: [V3, V3, V3], x: number, y: number, z: number, out: V3 = [0, 0, 0]): V3 {
+  const dx = x - c.center[0], dy = y - c.center[1], dz = z - c.center[2];
+  for (let k = 0; k < 3; k++) out[k] = dx * ax[k][0] + dy * ax[k][1] + dz * ax[k][2];
+  return out;
+}
+/** How much the cage covers a point in its frame, 0..1: 1 deeper than `falloff` inside the box, 0 outside. Engine: `cage_cover`. */
+export function cageCover(c: Cage, q: V3) {
+  const m = Math.min(c.half[0] - Math.abs(q[0]), c.half[1] - Math.abs(q[1]), c.half[2] - Math.abs(q[2]));
+  const v = c.falloff > 0 ? smooth01(m / c.falloff) : m >= 0 ? 1 : 0;
+  return c.invert ? 1 - v : v;
+}
+/** The cage relief's height (world units) at a point in its frame: bands across the long axis (`ribs`), round it by
+ *  angle (`flutes`), or the two crossed diagonally (`knurl`). Engine: `cage_height`. */
+export function cageHeight(c: Cage, q: V3) {
+  const h = c.half, L = h[0] >= h[1] && h[0] >= h[2] ? 0 : h[1] >= h[2] ? 1 : 2, A = (L + 1) % 3, B = (L + 2) % 3;
+  if (c.kind === 'ribs') return cageBands(c, q[L] / c.pitch, 0);
+  // whole flutes round the box's mean half width, so the last meets the first
+  const k = Math.max(1, Math.round((Math.PI * (h[A] + h[B])) / c.pitch));
+  return cageBands(c, q[L] / c.pitch, (Math.atan2(q[B], q[A]) / (2 * Math.PI)) * k);
+}
+/** The relief at u cells along the axis and v cells round it (the shelf's ball draws it this way too). */
+export function cageBands(c: Pick<Cage, 'kind' | 'width' | 'depth' | 'profile'>, u: number, v: number) {
+  const band = (t: number) => profileAt(c.profile, (Math.abs(t - Math.floor(t) - 0.5) * 2) / Math.max(0.01, c.width));
+  return c.depth * (c.kind === 'ribs' ? band(u) : c.kind === 'flutes' ? band(v) : Math.max(band(u + v), band(u - v)));
+}
+/** Bake a cage layer: inside the box (soft over `falloff`) either its colour, roughness and metallic (`mask`), or its
+ *  solid relief as Height and a Normal leaning down its slope in each triangle's tangent frame. The slope is never
+ *  taken finer than half a texel, so ribs finer than the texture blur instead of aliasing. Engine: `layers::CageSrc`. */
+export function bakeCage(s: TexSet, l: PaintLayer, pos: ArrayLike<number>, uvs: ArrayLike<number>) {
+  const c = l.cage;
+  if (!c) return;
+  for (const ch of Object.keys(l.px) as Channel[]) touch(l, ch);
+  ensureShell(s, uvs);
+  const n = s.size, relief = c.kind !== 'mask', want: Channel[] = relief ? ['normal', 'height'] : ['color', 'rough', 'metal'];
+  for (const ch of Object.keys(l.px) as Channel[]) if (!want.includes(ch)) delete l.px[ch];
+  for (const ch of want) { touch(l, ch); fillBuf(s, l, ch).fill(0); }
+  const { color: col, rough: rc, metal: mt, normal: nm, height: ht } = l.px;
+  const ax = cageAxes(c), q: V3 = [0, 0, 0], top = Math.max(Math.abs(c.depth), 1e-9), fin = [...hexTint(c.tint), c.roughness * 255, c.metallic * 255];
+  const H = (x: number, y: number, z: number) => cageHeight(c, cageLocal(c, ax, x, y, z, q));
+  // the box's reach along each world axis: triangles beyond it are skipped (all count when inverted)
+  const r = [0, 1, 2].map((k) => Math.abs(ax[0][k]) * c.half[0] + Math.abs(ax[1][k]) * c.half[1] + Math.abs(ax[2][k]) * c.half[2]);
+  let cov = 0, h = 0, gx = 0, gy = 0;
+  ready(n);
+  for (let t = 0; t < pos.length / 9; t++) {
+    const o = t * 9;
+    if (!c.invert && [0, 1, 2].some((k) => Math.min(pos[o + k], pos[o + 3 + k], pos[o + 6 + k]) > c.center[k] + r[k] || Math.max(pos[o + k], pos[o + 3 + k], pos[o + 6 + k]) < c.center[k] - r[k])) continue;
+    const e1x = pos[o + 3] - pos[o], e1y = pos[o + 4] - pos[o + 1], e1z = pos[o + 5] - pos[o + 2];
+    const e2x = pos[o + 6] - pos[o], e2y = pos[o + 7] - pos[o + 1], e2z = pos[o + 8] - pos[o + 2];
+    let fx = e1y * e2z - e1z * e2y, fy = e1z * e2x - e1x * e2z, fz = e1x * e2y - e1y * e2x;
+    const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
+    const [tx, ty, tz, bx, by, bz] = tangentOf(pos, uvs, t, fx, fy, fz);
+    const e = Math.max(c.pitch * 0.05, texelSize(pos, uvs, t, n) * 0.5);
+    raster(n, pos, uvs, t, (x, y, z) => {
+      cov = cageCover(c, cageLocal(c, ax, x, y, z, q));
+      if (cov <= 0) return 0;
+      if (relief) {
+        h = H(x, y, z);
+        // the field's gradient along the tangent plane: n' = n - (grad h projected), in the tangent frame
+        gx = (H(x + e * tx, y + e * ty, z + e * tz) - H(x - e * tx, y - e * ty, z - e * tz)) / (2 * e);
+        gy = (H(x + e * bx, y + e * by, z + e * bz) - H(x - e * bx, y - e * by, z - e * bz)) / (2 * e);
+      }
+      return cov;
+    }, undefined, (_x, _y, _z, i) => {
+      const a = cov * 255;
+      if (nm && ht) {
+        const k = 1 / Math.hypot(gx, gy, 1);
+        nm[i * 4] = (-gx * k * 0.5 + 0.5) * 255; nm[i * 4 + 1] = (-gy * k * 0.5 + 0.5) * 255; nm[i * 4 + 2] = (k * 0.5 + 0.5) * 255; nm[i * 4 + 3] = a;
+        ht[i * 2] = 128 + 127 * Math.max(-1, Math.min(1, h / top)); ht[i * 2 + 1] = a;
+      } else if (col && rc && mt) {
+        col[i * 4] = fin[0]; col[i * 4 + 1] = fin[1]; col[i * 4 + 2] = fin[2]; col[i * 4 + 3] = a;
+        rc[i * 2] = fin[3]; rc[i * 2 + 1] = a; mt[i * 2] = fin[4]; mt[i * 2 + 1] = a;
+      }
     });
   }
   for (const i of touched) weight[i] = 0;

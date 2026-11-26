@@ -104,6 +104,27 @@ pub struct Bevel {
     #[serde(default)]
     pub concave: bool,
 }
+/// A cage (paint.ts `Cage`): an oriented box on the model, `center`, `half` sizes, `rot` quaternion [x, y, z, w]; the
+/// layer covers the surface inside it, soft over `falloff`, outside it when `invert`. `mask` lays down `tint` /
+/// `roughness` / `metallic`; `ribs` / `flutes` / `knurl` a solid relief in the box's frame (Normal and Height).
+#[derive(Deserialize, Clone)]
+pub struct Cage {
+    pub center: [f32; 3],
+    pub half: [f32; 3],
+    pub rot: [f32; 4],
+    pub falloff: f32,
+    #[serde(default)]
+    pub invert: bool,
+    pub kind: String,
+    pub tint: String,
+    pub roughness: f32,
+    pub metallic: f32,
+    pub pitch: f32,
+    pub width: f32,
+    pub depth: f32,
+    #[serde(default)]
+    pub profile: Option<String>,
+}
 #[derive(Deserialize, Clone)]
 pub struct Gen {
     pub kind: String,
@@ -145,6 +166,8 @@ struct Layer {
     gen: Option<Gen>,
     #[serde(default)]
     bevel: Option<Bevel>,
+    #[serde(default)]
+    cage: Option<Cage>,
 }
 /// A layer folder as the editor saves it; only the eye matters to the export (collapse is panel state).
 #[derive(Deserialize)]
@@ -360,7 +383,7 @@ impl MaskFx {
 }
 
 /// How a layer gets its texels at the export size.
-enum Src<'a> { Pixels, Fill(&'a Fill, &'a Material), Decal(DecalFrame, &'a [Map], &'a [String], Vec<f64>), Relief(ReliefFrame, &'a layers::Relief), Shape(layers::ShapeSrc<'a>), Bevel(layers::BevelSrc), Gen(&'a Gen) }
+enum Src<'a> { Pixels, Fill(&'a Fill, &'a Material), Decal(DecalFrame, &'a [Map], &'a [String], Vec<f64>), Relief(ReliefFrame, &'a layers::Relief), Shape(layers::ShapeSrc<'a>), Bevel(layers::BevelSrc), Cage(layers::CageSrc<'a>), Gen(&'a Gen) }
 
 /// One part's maps at size n: composite colour, roughness, metallic, normal, height, AO, and which texels are
 /// painted (for the padding) and on the surface.
@@ -397,6 +420,7 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
             if let Some(d) = &l.decal { if let Some(r) = assets.reliefs.get(&d.asset) { return Src::Relief(ReliefFrame::new(d, span), r); } }
             if let Some(d) = &l.decal { if let Some(img) = assets.decals.get(&d.asset) { return Src::Decal(DecalFrame::new(d, span), img, &d.channels, layers::texel_sizes(mesh, n)); } }
             if let Some(b) = &l.bevel { return Src::Bevel(layers::BevelSrc::new(b, mesh.pos)); }
+            if let Some(c) = &l.cage { return Src::Cage(layers::CageSrc::new(c, mesh, n)); }
             if let Some(g) = &l.gen { if occ.is_some() && edges.is_some() { return Src::Gen(g); } }
             Src::Pixels
         })
@@ -438,6 +462,7 @@ fn render(mesh: &Mesh, set: &Set, n: usize, span: f32, gen_span: f32, occ: Optio
                             Src::Relief(fr, maps) => fr.at(maps, mesh, t, p),
                             Src::Shape(sh) => sh.at(mesh, t, p),
                             Src::Bevel(b) => b.at(mesh, t, p),
+                            Src::Cage(c) => c.at(mesh, t, p),
                             Src::Gen(g) => {
                                 if convex.is_nan() { convex = edges.unwrap().dist(0, p); concave = edges.unwrap().dist(1, p); }
                                 let clip = buf.get("clip").map(|m| up.sample(m, 1, true, u, v, &mut tmp) * tmp[0] / 255.0).unwrap_or(1.0);
@@ -1022,6 +1047,72 @@ mod tests {
             assert!(match (h, w) { (Some(h), Some(w)) => (h - w).abs() < 2e-5, (None, None) => true, _ => false }, "outline at ({x}, {y}): engine {h:?}, editor {w:?}");
         }
 
+    }
+
+    /// A cage's coverage and solid relief give the editor's numbers (paint.check.ts pins the same), and ribs run on
+    /// right round a tube: one height per row whatever the angle, the UV seam included, leaning only along it.
+    #[test]
+    fn cage_matches_the_editor() {
+        let (s, co) = (0.3f32.sin(), 0.3f32.cos());
+        let cage = |kind: &str, profile: &str, invert: bool| Cage {
+            center: [0.2, -0.1, 0.3], half: [0.4, 1.2, 0.6], rot: [s * 0.6, s * 0.8, 0.0, co], falloff: 0.15, invert, kind: kind.into(),
+            tint: "#ffffff".into(), roughness: 0.5, metallic: 0.0, pitch: 0.37, width: if kind == "knurl" { 0.45 } else { 0.8 },
+            depth: if kind == "knurl" { -0.02 } else { 0.02 }, profile: Some(profile.into()),
+        };
+        let pts = [[0.25, 0.3, 0.2], [-0.1, -0.7, 0.45], [0.5, 0.9, 0.1], [0.3, 0.05, 0.8], [0.9, 0.2, -0.4]];
+        let cover = [1.0, 0.0297344555, 0.0, 1.0, 0.0];
+        let pinned: [(&str, &str, bool, [f64; 5]); 4] = [
+            ("ribs", "round", false, [0.0, 0.0198449401, 0.0195711364, 0.00867729223, 0.0166201772]),
+            ("flutes", "v", false, [0.00921553557, 0.0155767208, 0.000675080950, 0.0138918569, 0.0179563146]),
+            ("knurl", "square", true, [-0.02, 0.0, -0.02, -0.02, 0.0]),
+            ("ribs", "chamfer", false, [0.0, 0.02, 0.02, 0.00440097426, 0.0197218141]),
+        ];
+        let tube_uv = [0.0f32; 6];
+        let flat = Mesh::new(&[0.0; 9], &tube_uv);
+        for (kind, profile, invert, hs) in pinned {
+            let c = cage(kind, profile, invert);
+            let src = layers::CageSrc::new(&c, &flat, 4);
+            for (k, p) in pts.iter().enumerate() {
+                let q = src.local_of(*p);
+                let (h, a) = (layers::cage_height(&c, q), layers::cage_cover(&c, q));
+                // f32 centre and rotation in the engine, f64 in the editor
+                assert!((h - hs[k]).abs() < 2e-5, "{kind} {profile} at {p:?}: engine {h}, editor {}", hs[k]);
+                let want = if invert { 1.0 - cover[k] } else { cover[k] };
+                assert!((a - want).abs() < 2e-4, "{kind} cover at {p:?}: engine {a}, editor {want}");
+            }
+        }
+        // the tube of paint.check.ts: radius 1 along y, its seam at u = 0 / 1
+        let seg = 48;
+        let (mut pos, mut uv) = (vec![], vec![]);
+        for i in 0..seg {
+            let (a0, a1) = (i as f32 / seg as f32 * std::f32::consts::TAU, (i + 1) as f32 / seg as f32 * std::f32::consts::TAU);
+            let p = |a: f32, y: f32| [a.cos(), y, -a.sin()];
+            for q in [p(a0, -1.0), p(a1, -1.0), p(a1, 1.0), p(a0, -1.0), p(a1, 1.0), p(a0, 1.0)] { pos.extend_from_slice(&q); }
+            let (u0, u1) = (i as f32 / seg as f32, (i + 1) as f32 / seg as f32);
+            uv.extend_from_slice(&[u0, 0.0, u1, 0.0, u1, 1.0, u0, 0.0, u1, 1.0, u0, 1.0]);
+        }
+        let mesh = Mesh::new(&pos, &uv);
+        let c = Cage { center: [0.0; 3], half: [1.1, 1.5, 1.1], rot: [0.0, 0.0, 0.0, 1.0], falloff: 0.0, pitch: 0.2, width: 0.5, depth: 0.03, ..cage("ribs", "round", false) };
+        let n = 128;
+        let src = layers::CageSrc::new(&c, &mesh, n);
+        let owner = mesh.owners(n);
+        let (mut spread, mut lo, mut hi, mut lean) = (0f32, 255f32, 0f32, 0f32);
+        for y in 2..n - 2 {
+            let (mut a, mut b) = (255f32, 0f32);
+            for x in 0..n {
+                let t = owner[y * n + x] as usize;
+                let te = src.at(&mesh, t, mesh.point(t, mesh.bary(t, n, x, y)));
+                let (h, cov) = te.height.unwrap();
+                assert_eq!(cov, 1.0, "the whole tube is inside the box");
+                let h = h.round();
+                a = a.min(h); b = b.max(h); lo = lo.min(h); hi = hi.max(h);
+                lean = lean.max((te.normal.unwrap().0[0] - 127.5).abs());
+            }
+            spread = spread.max(b - a);
+        }
+        assert!(spread <= 1.0, "one height right round each row: {spread}");
+        assert!(lo <= 130.0 && hi >= 250.0, "the ribs stand up along the tube: {lo}..{hi}");
+        assert!(lean <= 1.5, "the normal leans only along the tube: {lean}");
     }
 
     /// Lines (open and closed), fasteners and pads give the editor's numbers (paint.ts `shapeHeight`).

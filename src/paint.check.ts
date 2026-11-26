@@ -1,7 +1,7 @@
 // node src/paint.check.ts: a unit square split at x = 0.5 into two islands far apart in UV. A dab on the seam paints
 // both; a dab paints a flat face evenly (no lines where its triangles meet); layers stack; erase and undo work.
 import assert from 'node:assert';
-import { BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, saveSet, restoreSet, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, autoCage, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
+import { bakeCage, cageAxes, cageCover, cageHeight, cageLocal, type Cage, BLEND_MODES, bordersOf, composite, dab, fillAll, fillTris, generate, keep, maskTris, maskValue, newLayer, redo, select, setBaked, setOf, saveSet, restoreSet, undo, bakeFill, maskDabUV, bakeHighNormal, highMesh, autoCage, bakeDecal, bakeShape, bakeRelief, bakeBevel, bevelEdges, bevelNormal, hashu, shapeHeight, expMap, growSelection, transferPaint, SOLID, blendOf, DEFAULT_BLEND, type Bevel, type BlendMode, type Brush, type Decal, type Fill, type GenKind, type PaintLayer, type Shape } from './paint.ts';
 import { MODES } from './gpucomp.ts';
 import type { MaterialPixels } from './materials.ts';
 
@@ -771,5 +771,59 @@ assert.deepEqual([hashu(1, 2, 3), hashu(-5, 7, -9), hashu(0, 0, 0)], [72785788, 
   assert.ok(Math.abs(c[2] - 0.3) < 1e-6 && c[0] === 0, 'onto the cage along the normal');
   const none = autoCage(sq, 0.05, highMesh([{ soup: new Float32Array(sq.map((v, i) => (i % 3 === 0 ? v + 5 : v))) }]));
   assert.ok(Math.abs(none[2] - 0.05) < 1e-6, 'a line that misses the cage keeps the automatic one');
+}
+{ // cages (box mask, wrapped reliefs): the field pinned point by point in the engine (`cage_matches_the_editor`)
+  const s = Math.sin(0.3), co = Math.cos(0.3);
+  const base: Cage = { center: [0.2, -0.1, 0.3], half: [0.4, 1.2, 0.6], rot: [s * 0.6, s * 0.8, 0, co], falloff: 0.15, invert: false, kind: 'ribs', tint: '#ffffff', roughness: 0.5, metallic: 0, pitch: 0.37, width: 0.8, depth: 0.02, profile: 'round' };
+  const pts: [number, number, number][] = [[0.25, 0.3, 0.2], [-0.1, -0.7, 0.45], [0.5, 0.9, 0.1], [0.3, 0.05, 0.8], [0.9, 0.2, -0.4]];
+  const pinned: [Cage['kind'], Cage['profile'], boolean, number[]][] = [
+    ['ribs', 'round', false, [0, 0.0198449401, 0.0195711364, 0.00867729223, 0.0166201772]],
+    ['flutes', 'v', false, [0.00921553557, 0.0155767208, 0.000675080950, 0.0138918569, 0.0179563146]],
+    ['knurl', 'square', true, [-0.02, 0, -0.02, -0.02, 0]],
+    ['ribs', 'chamfer', false, [0, 0.02, 0.02, 0.00440097426, 0.0197218141]],
+  ];
+  const cover = [1, 0.0297344555, 0, 1, 0];
+  for (const [kind, profile, invert, hs] of pinned) {
+    const c = { ...base, kind, profile, invert, depth: kind === 'knurl' ? -0.02 : 0.02, width: kind === 'knurl' ? 0.45 : 0.8 }, ax = cageAxes(c);
+    pts.forEach((p, k) => {
+      const q = cageLocal(c, ax, ...p);
+      assert.ok(Math.abs(cageHeight(c, q) - hs[k]) < 1e-8, `${kind} ${profile} at ${p}: ${cageHeight(c, q)}`);
+      assert.ok(Math.abs(cageCover(c, q) - (invert ? 1 - cover[k] : cover[k])) < 1e-8, `${kind} cover at ${p}`);
+    });
+  }
+  // ribs right round a tube (radius 1 along y, its UV seam at u = 0 / 1): every texel of a row (one height up the tube)
+  // takes the same height and leans only up or down it, at the seam too: no seam, no stretch, whatever the angle
+  const seg = 48, tube: number[] = [], tuv: number[] = [];
+  for (let i = 0; i < seg; i++) {
+    const a0 = (i / seg) * 2 * Math.PI, a1 = ((i + 1) / seg) * 2 * Math.PI, P = (a: number, y: number) => [Math.cos(a), y, -Math.sin(a)];
+    tube.push(...P(a0, -1), ...P(a1, -1), ...P(a1, 1), ...P(a0, -1), ...P(a1, 1), ...P(a0, 1));
+    tuv.push(i / seg, 0, (i + 1) / seg, 0, (i + 1) / seg, 1, i / seg, 0, (i + 1) / seg, 1, i / seg, 1);
+  }
+  const N = 128, cs = setOf(new Float32Array(tube), N), cl: PaintLayer = { ...newLayer(13), cage: { ...base, center: [0, 0, 0], half: [1.1, 1.5, 1.1], rot: [0, 0, 0, 1], falloff: 0, pitch: 0.2, width: 0.5, depth: 0.03 } };
+  bakeCage(cs, cl, tube, tuv);
+  let spread = 0, lo = 255, hi = 0, lean = 0;
+  for (let y = 2; y < N - 2; y++) {
+    let a = 255, b = 0;
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x, h = cl.px.height![i * 2];
+      assert.equal(cl.px.height![i * 2 + 1], 255, 'the whole tube is inside the box');
+      a = Math.min(a, h); b = Math.max(b, h); lo = Math.min(lo, h); hi = Math.max(hi, h);
+      lean = Math.max(lean, Math.abs(cl.px.normal![i * 4] - 127.5));
+    }
+    spread = Math.max(spread, b - a);
+  }
+  assert.ok(spread <= 1, `one height right round each row: ${spread}`);
+  assert.ok(lo <= 130 && hi >= 250, `the ribs stand up along the tube: ${lo}..${hi}`);
+  assert.ok(lean <= 1.5, `the normal leans only along the tube: ${lean}`);
+  // a box mask over half a quad: colour inside it only, soft over its falloff
+  const q2 = [0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0], quv2 = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1];
+  const ms = setOf(new Float32Array(q2), 64), ml: PaintLayer = { ...newLayer(14), cage: { ...base, kind: 'mask', tint: '#ff0000', center: [0.75, 0.5, 0], half: [0.25, 1, 1], rot: [0, 0, 0, 1], falloff: 0 } };
+  bakeCage(ms, ml, q2, quv2);
+  const at = (x: number) => Array.from(ml.px.color!.subarray((32 * 64 + x) * 4, (32 * 64 + x) * 4 + 4));
+  assert.deepEqual(at(48), [255, 0, 0, 255], 'inside the box: its colour');
+  assert.equal(at(16)[3], 0, 'outside the box: nothing');
+  ml.cage = { ...ml.cage!, invert: true };
+  bakeCage(ms, ml, q2, quv2);
+  assert.ok(at(16)[3] === 255 && at(48)[3] === 0, 'inverted: outside only');
 }
 console.log('paint ok');

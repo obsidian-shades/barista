@@ -5,10 +5,10 @@
 // part's Layers, as Photoshop's panel lays them out.
 import { useDeferredValue, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { BLEND_MODES, CHANNELS, LEVELS_DEFAULT, SOLID, blendOf, filtersOf, thumbOf, type BlendMode, type Channel, type Bevel, type Decal, type Drive, type Fill, type Head, type Pattern, type Profile, type Shape, isLine, type Gen, type GenKind, type PaintLayer } from '../paint';
+import { BLEND_MODES, CHANNELS, LEVELS_DEFAULT, SOLID, blendOf, filtersOf, thumbOf, type BlendMode, type Channel, type Bevel, type Cage, type Decal, type Drive, type Fill, type Head, type Pattern, type Profile, type Shape, isLine, type Gen, type GenKind, type PaintLayer } from '../paint';
 import { MATERIAL_GROUPS, TILE_KINDS, materialGroup, thumbUrl, tileKind } from '../materials';
 import { ColorPick } from '../ui/ColorPick';
-import { GRIP_SHAPES, RELIEF_SHAPES, decalUrl, reliefSphere, reliefThumb, type DecalAsset } from '../decals';
+import { CAGE_RELIEFS, GRIP_SHAPES, RELIEF_SHAPES, cageSphere, decalUrl, reliefSphere, reliefThumb, type DecalAsset } from '../decals';
 import { decalDragOver, decalDrop, shelfDragOver, shelfDrop } from '../views/Viewport3D';
 import { targetInfo } from '../exporting';
 import { BUILTIN_BRUSHES, alphaBrushes, shapeEquals, shapeOf } from '../brush';
@@ -20,7 +20,7 @@ import { ToolStrip, type ToolDef } from '../shell/PolyTools';
 import { SelectionControls } from '../shell/Chrome';
 import { ico, Icon, ICON } from '../ui/Icon';
 import {
-  activeDecal, addBevel, editBevel, fitDecal, finishDraw, setGripPreset, shelfDrag, addGenerator, addSolidFill, alignDecal, centerDecal, duplicateDecal, setDecalMode, setLinkSets, addMetalLayer, addPaintLayer, assignMaterial, bakeAllPaint, bakePaint, pickHighPoly, setHighRay, pickCage, clearCage, beginPaintEdit, clearFillMask, deletePaintLayer, deletePickedLayers, duplicatePickedLayers, editGen, editPaintLayer, fillPaintSelection, importDecal, importMaterialFiles,
+  activeDecal, addBevel, editBevel, addCage, editCage, fitCage, selectFromBox, setCageMode, editPaintBox, growGeometry, selectLinkedGeometry, deselectPaint, fitDecal, finishDraw, setGripPreset, shelfDrag, addGenerator, addSolidFill, alignDecal, centerDecal, duplicateDecal, setDecalMode, setLinkSets, addMetalLayer, addPaintLayer, assignMaterial, bakeAllPaint, bakePaint, pickHighPoly, setHighRay, pickCage, clearCage, beginPaintEdit, clearFillMask, deletePaintLayer, deletePickedLayers, duplicatePickedLayers, editGen, editPaintLayer, fillPaintSelection, importDecal, importMaterialFiles,
   loadDecals, loadMaterials, modelDiagonal, movePaintLayerTo, exportTarget, toggleBrush, openExport, addFolder, setFolderVisible, setFolderCollapsed, deleteFolder, renameFolder, assignPickedToFolder, saveSmartMaterial, applySmartMaterial, deleteSmartMaterial, copyLayerFilters, pasteLayerFilters, hasFilterClip, pickDecal, pickPaintLayer, pickedLayers, pointer, setStackView, showPaintLayer, setAssetTab, setFillBlend, setFillMask, setLayerBlend, setMaskFx, setPaint, setPaintAO, setPaintTab, setPbr, texSet, undoPaint, redoPaint, paintStepCount, paintHistoryTotal, paintHistoryLabels, jumpPaintHistory, updateDecal, updateFill, useApp, type PaintTool,
 } from '../store';
 
@@ -30,8 +30,10 @@ const PAINT_TOOLS: Partial<Record<PaintTool, ToolDef>>[] = [
       icon: ico(['M3 4h14v12H3z', 'd']) },
     lasso: { name: 'Lasso', key: 'L', tip: 'Draw round what to select, on the model or the texture (Shift adds, Alt takes away)', run: () => setPaint({ tool: 'lasso' }), on: () => true,
       icon: ico('M10 3c4.4 0 7.5 2 7.5 4.6S14.4 12.2 10 12.2 2.5 10.2 2.5 7.6 5.6 3 10 3zM5.5 11.4c-1.3 1.2-.9 3 .7 3.3 1 .2 1 1.6-.4 2.8') },
-    wand: { name: 'Select Faces', key: 'W', tip: 'Click to select a face, an island or the whole part (options bar); Shift adds, Alt takes away', run: () => setPaint({ tool: 'wand' }), on: () => true,
+    wand: { name: 'Select Geometry', key: 'W', tip: 'Select the model\'s own faces: click a face, its surface, island or part (Mode), or drag a box or lasso round whole faces (X-ray: hidden ones too). Shift adds, Alt takes away, Ctrl+= / Ctrl+- grow or shrink by a ring of faces, Ctrl+L takes everything connected. Paint, fills and materials then go exactly there', run: () => setPaint({ tool: 'wand' }), on: () => true,
       icon: ico('M2 3h12v12H2zM6 3v12M10 3v12M2 7h12M2 11h12', ['M6 7h4v4H6z', 'A'], ['M10.5 9.5l7 5-3.2.6 1.8 3.3-1.4.8-1.8-3.4-2.4 2.3z', 'F']) },
+    cage: { name: 'Cage', key: 'C', tip: 'Box in what to paint: drag on the model to draw a box (X-ray: through it), or click a face, surface, island or part (Mode) to fit one round it. Move, turn and scale it with the gizmo; brush, bucket, fills and material drops stay inside it until the selection changes', run: () => setPaint({ tool: 'cage' }), on: () => true,
+      icon: ico(['M10 2l7 4v8l-7 4-7-4V6z', 'f'], 'M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8', ['M10 10l7-4', 'A']) },
   },
   {
     decal: { name: 'Decal', key: 'D', tip: 'Click a mark on the model to select it, drag it to slide it over the surface; its handles scale, stretch and turn it, and a click on bare surface deselects. Place writes the mark armed in Assets > Stickers or Geometry (or Alt+click)', run: () => setPaint({ tool: 'decal', decalMode: 'edit' }), on: () => true,
@@ -240,6 +242,15 @@ function Geometry() {
       {error && <div className="hint fix">{error}</div>}
       {loading && !shapes.length && <div className="hint">Loading geometry…</div>}
       {!loading && !shapes.some((d) => d.relief) && <div className="hint">DECALmachine reliefs: run <code>node tools/dm-decals.mjs "&lt;addon&gt;\assets"</code> to import its decals' normal and height maps into this tab.</div>}
+      {cat === 'All' && !q.trim() && <>
+        <div className="tsec"><span className="caps">Wrapped</span><span className="hint">a box round the selection</span></div>
+        <div className="decalgrid">
+          {CAGE_RELIEFS.map(([k, name, notes]) => <button key={k} className="decaltile relieftile" title={`${name}
+${notes}`} onClick={() => addCage(k)}>
+            <span className="decalimg"><img src={cageSphere(k)} alt="" draggable={false} /></span><span>{name}</span>
+          </button>)}
+        </div>
+      </>}
       <div className="decalgrid">
         {shown.map((d) => <button key={d.id} className={`decaltile relieftile${d.id === armed ? ' on' : ''}`} title={`${d.name}${d.notes ? `\n${d.notes}` : ''}`} onPointerDown={(e) => holdTile(e, d.id, decalUrl(d), decalDragOver, decalDrop, false)} onClick={() => { if (!tileDragged) pickDecal(d.id); }}>
           <span className="decalimg"><DecalImg a={d} /></span><span>{d.name}</span>
@@ -638,6 +649,41 @@ function DecalTurns({ d }: { d: Decal }) {
   );
 }
 
+/** Select Geometry and the Cage tool: the drag's shape and X-ray, then the tool's own actions. */
+function GeoOptions() {
+  const p = useApp((s) => s.paint), box = useApp((s) => s.paintBox), mode = useApp((s) => s.cageMode), span = modelDiagonal();
+  const cage = p.tool === 'cage';
+  return <>
+    <span className="seg" title="What a drag draws">
+      <button className={p.shape !== 'lasso' ? 'on' : ''} onClick={() => setPaint({ shape: 'box' })} title="Drag a rectangle">Box</button>
+      <button className={p.shape === 'lasso' ? 'on' : ''} onClick={() => setPaint({ shape: 'lasso' })} title="Draw round it freehand">Lasso</button>
+    </span>
+    <label title={cage ? 'A drawn box reaches through the model, back faces too, instead of stopping at the surface you see' : 'A box or lasso takes hidden faces too, not just the ones you see'}>
+      <input type="checkbox" checked={!!p.xray} onChange={(e) => setPaint({ xray: e.target.checked })} />X-ray
+    </label>
+    {!cage && <>
+      <button onClick={() => growGeometry(1)} title="A ring of faces wider (Ctrl+=)">Grow</button>
+      <button onClick={() => growGeometry(-1)} title="A ring of faces narrower (Ctrl+-)">Shrink</button>
+      <button onClick={selectLinkedGeometry} title="Everything connected to the selected faces (Ctrl+L)">Linked</button>
+    </>}
+    {cage && <>
+      <span className="seg" title="What the gizmo's handles do">
+        {(['translate', 'rotate', 'scale'] as const).map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setCageMode(m)}>{m === 'translate' ? 'Move' : m === 'rotate' ? 'Rotate' : 'Scale'}</button>)}
+      </span>
+      {box && <>
+        <label title="Soften the box's edge over this share of the model">Falloff
+          <input type="range" min={0} max={0.1} step={0.002} value={box.falloff / span} onChange={(e) => editPaintBox({ falloff: +e.target.value * span })} />
+          <span className="num readout">{sig((box.falloff / span) * 100)}%</span>
+        </label>
+        <label title="Everything outside the box instead"><input type="checkbox" checked={box.invert} onChange={(e) => editPaintBox({ invert: e.target.checked })} />Invert</label>
+        <button onClick={() => addCage('mask')} title="A Box mask layer in this box: the paint colour, roughness and metallic inside it, kept as a layer you can move later">New box mask layer</button>
+        <button onClick={() => deselectPaint()} title="Drop the box and the selection (Ctrl+D)">Clear</button>
+      </>}
+      {!box && <span className="decalhint">drag on the model to draw a box · click a face to fit one</span>}
+    </>}
+  </>;
+}
+
 /** Photoshop's options bar: the current tool, its settings, and the Select-by group for the tools that use it (Select
  *  Faces, Bucket, the Materials eyedropper). Lighting and Shading live in the 3D view header. */
 export function PaintOptionsBar() {
@@ -674,7 +720,8 @@ export function PaintOptionsBar() {
   return (
     <div className="options">
       <span className="toolname">{t.icon}{t.name}</span>
-      {(p.tool === 'wand' || p.tool === 'bucket' || (p.tool === 'picker' && p.pickMode === 'material')) && <SelectionControls />}
+      {(p.tool === 'wand' || p.tool === 'cage' || p.tool === 'bucket' || (p.tool === 'picker' && p.pickMode === 'material')) && <SelectionControls />}
+      {(p.tool === 'wand' || p.tool === 'cage') && <GeoOptions />}
       {p.tool === 'bucket' && values}
       {p.tool === 'brush' && !fill && values}
       {p.tool === 'brush' && fill && <span className="maskbadge" title="This layer is a fill: the brush paints its mask. Use a paint layer above it to paint color.">Mask</span>}
@@ -749,7 +796,7 @@ function Layers() {
   const folded = new Set((s.folders ?? []).filter((f) => f.collapsed).map((f) => f.id));
   const rowShown = (j: number) => !(s.layers[j].folder && folded.has(s.layers[j].folder!));
   const order = s.layers.map((_, j) => j).reverse(), stack = order.filter((j) => !s.layers[j].decal && rowShown(j)), marks = order.filter((j) => s.layers[j].decal && rowShown(j));
-  const kind = (x: PaintLayer) => (x.fill ? (x.fill.asset === SOLID ? 'Solid' : 'Fill') : x.decal ? (x.decal.shape ? (RELIEF_SHAPES.some((g) => g.shape!.pattern === x.decal!.shape!.pattern) ? 'Relief' : 'Grip') : x.decal.reliefNormal != null ? 'Relief' : 'Decal') : x.bevel ? 'Bevel' : x.gen ? 'Generator' : 'Paint');
+  const kind = (x: PaintLayer) => (x.fill ? (x.fill.asset === SOLID ? 'Solid' : 'Fill') : x.decal ? (x.decal.shape ? (RELIEF_SHAPES.some((g) => g.shape!.pattern === x.decal!.shape!.pattern) ? 'Relief' : 'Grip') : x.decal.reliefNormal != null ? 'Relief' : 'Decal') : x.bevel ? 'Bevel' : x.cage ? (x.cage.kind === 'mask' ? 'Box' : 'Relief') : x.gen ? 'Generator' : 'Paint');
   const row = (j: number) => {
     const x = s.layers[j], same = drag !== null && !s.layers[drag].decal === !x.decal;
     return [
@@ -835,6 +882,7 @@ function Layers() {
       {l.decal && <DecalSettings d={l.decal} />}
       {l.gen && <GenSettings g={l.gen} />}
       {l.bevel && <BevelSettings b={l.bevel} />}
+      {l.cage && <CageSettings c={l.cage} />}
     </li>
   );
   return (
@@ -935,6 +983,55 @@ function BevelSettings({ b }: { b: Bevel }) {
   );
 }
 
+/** A cage layer's settings: the box (its gizmo's mode, falloff, invert, fit) and what it lays down inside. */
+function CageSettings({ c }: { c: Cage }) {
+  const span = modelDiagonal(), mode = useApp((s) => s.cageMode), relief = c.kind !== 'mask';
+  const share = (v: number) => `${sig(v)}%`;
+  return (
+    <div className="psettings">
+      <Sec title="Box" hint="drag its gizmo in 3D">
+        <Row label="Gizmo" tip="What dragging the box's gizmo does">
+          <span className="seg">
+            {(['translate', 'rotate', 'scale'] as const).map((m) => <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => setCageMode(m)}>{m === 'translate' ? 'Move' : m === 'rotate' ? 'Rotate' : 'Scale'}</button>)}
+          </span>
+        </Row>
+        <Slide label="Falloff" tip="How far in from the box's faces the layer fades in, as a share of the model (0 = a hard edge)" value={(c.falloff / span) * 100} min={0} max={5} step={0.05} fmt={share} set={(v) => editCage({ falloff: (span * v) / 100 }, false)} />
+        <Row label="Invert" tip="Cover the surface outside the box instead">
+          <span className="pcheck"><input type="checkbox" checked={c.invert} onChange={(e) => editCage({ invert: e.target.checked })} />Outside the box</span>
+        </Row>
+        <div className="pbtns">
+          <button title="Fit the box round the selection (Select Faces, Marquee…), or the whole part with none, keeping its rotation" onClick={fitCage}>Fit to selection</button>
+          <button title="Select › From box: the surface inside the box becomes the selection, so the brush, bucket and fills stay inside it" onClick={() => selectFromBox()}>Select inside</button>
+        </div>
+      </Sec>
+      {relief ? (
+        <Sec title="Relief" hint="solid, in the box's frame">
+          <Row label="Pattern" tip="Ribs: bands across the box's long axis; Flutes: grooves along it, by angle round it; Knurl: the two crossed diagonally">
+            <span className="seg">
+              {CAGE_RELIEFS.map(([k, name]) => <button key={k} className={c.kind === k ? 'on' : ''} aria-pressed={c.kind === k} onClick={() => editCage({ kind: k })}>{name}</button>)}
+            </span>
+          </Row>
+          <Slide label="Pitch" tip="From one band to the next, as a share of the model" value={(c.pitch / span) * 100} min={0.05} max={5} step={0.01} fmt={share} set={(v) => editCage({ pitch: (span * v) / 100 }, false)} />
+          <Slide label="Width" tip="How much of each pitch a band takes" value={c.width} min={0.05} max={1} step={0.01} fmt={pct} set={(v) => editCage({ width: v }, false)} />
+          <Slide label="Depth" tip="How high the bands stand, as a share of the model; below 0 they are cut in" value={(c.depth / span) * 100} min={-0.5} max={0.5} step={0.005} fmt={share} set={(v) => editCage({ depth: (span * v) / 100 }, false)} />
+          <Row label="Profile" tip="The band's cross-section">
+            <select value={c.profile} onChange={(e) => editCage({ profile: e.target.value as Cage['profile'] })}>
+              <option value="round">Round</option><option value="v">V</option><option value="square">Square</option><option value="chamfer">Chamfer</option>
+            </select>
+          </Row>
+        </Sec>
+      ) : (
+        <Sec title="Surface" hint="what it lays down">
+          <Row label="Color" tip="What it lays down inside the box"><ColorPick value={c.tint} onChange={(v) => editCage({ tint: v })} label="Box color" /></Row>
+          <Slide label="Rough" tip="Its roughness" value={c.roughness} min={0} max={1} step={0.01} fmt={pct} set={(v) => editCage({ roughness: v }, false)} />
+          <Slide label="Metal" tip="Its metallic" value={c.metallic} min={0} max={1} step={0.01} fmt={pct} set={(v) => editCage({ metallic: v }, false)} />
+        </Sec>
+      )}
+      <MaskSec />
+    </div>
+  );
+}
+
 const GENS: [GenKind, string, string][] = [
   ['edge', 'Edge Wear', 'Worn bare metal along the sharp convex edges, broken up by grunge'],
   ['dirt', 'Dirt', 'Grime gathered in the crevices and concave corners'],
@@ -963,6 +1060,7 @@ function Bake() {
       <div className="tgrid">
         {GENS.map(([k, name, title]) => <button key={k} disabled={!has} title={title} onClick={() => void addGenerator(k)}>{name}</button>)}
         <button disabled={!has} title="Round the part's sharp edges in the normal map, so a hard-edged low poly shades bevelled without the geometry (no bake needed)" onClick={addBevel}>Bevel</button>
+        <button disabled={!has} title="Box mask: a box round the selection (or the part) that the layer covers inside, soft over its falloff; move, turn and scale it with its gizmo (no bake needed)" onClick={() => addCage('mask')}>Box mask</button>
       </div>
     </>
   );

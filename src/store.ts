@@ -13,16 +13,16 @@ import { clearRecentFiles, forgetRecent, pickWithHandle, recentFiles, remember, 
 import { carryNormals, dissolve, dissolveFaces, limitedDissolve, link, outNormals, ownPolygons, topoOfSoup, triangulate, trisToQuads, type Polys } from './polyedit';
 import { bake, occlusion } from './bake';
 import { resetLight } from './matview';
-import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeHighNormal, highMesh, autoCage, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
+import { CHANNELS, filtersOf, expMap, isLine, mapAt, composite, dab, dabUV, disposeSet, shareSet, transferPaint, type Layout, generate, setBaked, surfaceOfAsync as texelSurface, type Gen, type GenKind, type Filter, type Shown, bleedAll, ensureShell, fillAll, fillTris, invertSelection as invertMask, growSelection, keep as keepPaint, SOLID, maskPolygon, maskTris, newLayer, requestComposite, restoreSet, setIfAny, sample, select as selectMask, setOf, undo as undoSet, redo as redoSet, setUndoRect, bakeFill, bakeDecal, bakeShape, bakeRelief, bakeBevel, bakeCage, cageAxes, cageCover, cageLocal, surfaceOf as texelSurfaceNow, type Cage, type CageKind, bakeHighNormal, highMesh, autoCage, type Bevel, decalFrame, shapeHeight, maskDab, maskDabUV, maskFill, maskInvert, maskSelection, shade, type BlendMode, type Brush, type BrushTip, type Channel, type Decal, type Fill, type PaintLayer, type Shape, type SelOp as MaskOp, type TexSet, type TexturePreset, type MaskFx } from './paint';
 import { gpuBegin, gpuDab, gpuFinish, gpuTake } from './gpupaint';
 import { FILL_CHANNELS, loadMaterialLibrary, mapUrl, materialFromFiles, materialPixels, thumbUrl, type MaterialAsset, type MaterialPixels } from './materials';
 import { decalFromFile, decalPixels, decalUrl, loadDecalLibrary, reliefPixels, type DecalAsset } from './decals';
 import { BRUSH_DEFAULTS, spacingStep, type BrushPreset } from './brush';
 import { newMaterialId, readSmartMaterials, writeSmartMaterials, type SavedMaterial } from './smartmaterials';
 import { alphaPixels, loadAlphas, type AlphaInfo } from './brushAlphas';
-import { Box3, Quaternion, Vector3 } from 'three';
+import { Box3, Matrix4, Quaternion, Vector3 } from 'three';
 import { openPose, boneLength, boneFromFrame, clampPose, closestOnBone, constraintOffset, freshName, isAncestor, isDescendant, migrateBones, motionOf, moveRange, partAxis, poseFrom, poseMatrices, removeBone, restMatrix, trianglesBones, type Bone, type Constraint, type ConstraintKind, type PoseBone, type V3 as RigV3 } from './rig';
-import { autoRig as buildAutoRig, boneDistance, fitPart, looseUnits, namedMotion, type AutoPart, type Motion } from './autorig';
+import { autoRig as buildAutoRig, eigenSym, boneDistance, fitPart, looseUnits, namedMotion, type AutoPart, type Motion } from './autorig';
 import { addLoops, carryUVs, cleanVerts, flipFaces, recalcOutside, surfaceGap, nearestTriangles, connect as connectPolys, gridFill, knifeOn, loopCut, loopOf, members, merge as mergeVerts, meshCheck, moveOnSurface, poles, relax, rotateEdge, shapeLoop, slide, subdivide, surfaceOf, type Done, type Geo, type KnifePoint, type Sel as SoupSel } from './polygeo';
 
 export type Mode = 'checker' | 'stretch' | 'islands';
@@ -313,7 +313,7 @@ export interface State {
   triangulate: boolean;
   /** Van Gogh's tool and brush: a value per channel and which channels it paints (`on`); size is % of the model (on the
    *  model) or of the texture (in the texture view); Wand and Bucket take a face, an island or the whole part (`by`). */
-  paint: { tool: PaintTool; pickMode: PickMode; grab: MaterialGrab | null; color: string; rough: number; metal: number; on: Record<Channel, boolean>; size: number; flow: number; hardness: number; tip: BrushTip; alpha?: string; tipAngle: number; roundness: number; scatter: number; sizeJitter: number; flowJitter: number; radial: number; radialAxis: number; spacing: number; pressureSize: boolean; pressureFlow: boolean; by: FillBy; angle: number; decalMode: DecalMode; decalSel: boolean;  decalAsset: string; decalTint: string; decalSize: number; decalRotation: number; fillBlend: BlendMode };
+  paint: { tool: PaintTool; pickMode: PickMode; grab: MaterialGrab | null; color: string; rough: number; metal: number; on: Record<Channel, boolean>; size: number; flow: number; hardness: number; tip: BrushTip; alpha?: string; tipAngle: number; roundness: number; scatter: number; sizeJitter: number; flowJitter: number; radial: number; radialAxis: number; spacing: number; pressureSize: boolean; pressureFlow: boolean; by: FillBy; xray: boolean; shape: 'box' | 'lasso'; angle: number; decalMode: DecalMode; decalSel: boolean;  decalAsset: string; decalTint: string; decalSize: number; decalRotation: number; fillBlend: BlendMode };
   /** Van Gogh's brush menu (F5): presets, tip, spacing, pressure. */
   brushOpen: boolean;
   /** Where the brush chip was when the menu opened: the menu is anchored under it, like Photoshop's picker. */
@@ -338,6 +338,10 @@ export interface State {
   /** A cage mesh for the high → low bake (the low inflated over the high, any triangulation, `autoCage`); null: the
    *  automatic cage, the low pushed out by Ray distance. Not saved. */
   highCage: { name: string; parts: { name: string; soup: Float32Array }[] } | null;
+  /** The cage gizmo's mode (Van Gogh, a Box or wrapped relief layer selected). */
+  cageMode: 'translate' | 'rotate' | 'scale';
+  /** The Cage tool's box (world space, not saved): the paint selection is what lies inside it. */
+  paintBox: PaintBox | null;
   /** Van Gogh's All sets: fills, solids, generators and layer edits go to every visible part's set, not just the active one. */
   linkSets: boolean;
   /** A reference picture over the 3D view (View › Reference image…), to paint against. */
@@ -411,7 +415,7 @@ export type Workspace = 'uv' | 'doc' | 'paint' | 'rig' | 'render';
 export type RigTool = 'select' | 'bone';
 /** The bones, and per part which bone each soup triangle follows (-1: none). */
 export interface Rig { bones: Bone[]; bind: (Int32Array | undefined)[] }
-export type PaintTool = 'marquee' | 'lasso' | 'wand' | 'decal' | 'mirror' | 'brush' | 'erase' | 'bucket' | 'picker';
+export type PaintTool = 'marquee' | 'lasso' | 'wand' | 'cage' | 'decal' | 'mirror' | 'brush' | 'erase' | 'bucket' | 'picker';
 /** What the Eyedropper takes: the material layers of the part it clicks (fills, solids, generators, bevels — not
  *  decals or hand paint), or the base colour / roughness / metallic under the pointer. */
 export type PickMode = 'material' | 'color';
@@ -491,7 +495,7 @@ export const useApp = create<State>(() => ({
   scene: { background: '#111111', ...WORK_LIGHT, hdriUrl: null, hdriId: '', hdriName: '', hdriBackground: false, hdriStrength: 1, hdriRotation: 0, hdriBlur: 0, wireframe: false, showEdges: true, showVertices: true, showSeams: true, showGrid: false, showAxes: false,
     lighting: 'studio', matcap: 'clay', bg: 'theme', backface: false, outline: false, specular: true, xray: false, xrayAlpha: 0.5, shadow: false, shadowAmount: 0.4, paintShadow: true, paintLift: 0.4, cavity: false, cavityType: 'both', cavityDistance: 0.2, ridge: 1, valley: 1 }, unfold: 0,
   busy: null, saving: null, error: null, server: 'unknown', shapes: [], loading: null, workspace: savedWorkspace(), triangulate: false, fixNote: null, docView: 'wire', docColor: 'single', showPoles: false, dockWidth: saved('dockWidth', 300, 260, 420), colorOpen: saved('colorOpen', 1, 0, 1) === 1, viewSplit: saved('viewSplit', 0.55, 0.2, 0.8), docTool: null, uvTool: null, rig: { bones: [], bind: [] }, rigSel: -1, rigTool: 'select', rigMode: 'edit', pose: [], rigChain: null, rigEnd: 'body', rigGizmo: 'move', rigGizmoOn: false, rigPick: null, rigView: 'bones', rigPast: [], rigFuture: [], show: { spin: 30, open: true, tween: 0.9, rim: '#ffffff', rimPower: 1, key: 1, bg: '#050506', floor: false, cine: true, dust: false, dof: 0, bloom: 0, grain: 0.15, exposure: 0, handheld: false, letterbox: false, still: 3840 }, showPlay: true, showRec: null, project: null, saved: true, recent: [], docOpts: { slide: 0.25, angle: 5, relax: 30 }, slideBorders: true, docMove: null, docKnife: null, partOffset: {}, moveParts: false, moveOnSurface: true,
-  paint: { tool: 'brush', pickMode: 'material' as PickMode, grab: null, color: '#c0392b', rough: 0.5, metal: 0, on: { color: true, emissive: false, rough: false, metal: false, normal: false, height: false, user: false, opacity: false }, size: 3, flow: 0.6, hardness: 0.5, tip: 'round' as BrushTip, tipAngle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, radial: 1, radialAxis: 1, spacing: 0.125, pressureSize: true, pressureFlow: true, by: 'island' as FillBy, angle: 30, decalMode: 'edit' as DecalMode, decalSel: true,  decalAsset: '', decalTint: '#ffffff', decalSize: 14, decalRotation: 0, fillBlend: 'normal' as BlendMode }, paintChannel: 'material', paintRev: 0, paintPanel: 0, paintLive: 0, lightRev: 0, layerPick: [], stackView: 'layers', paintAO: true, highRay: 0.02, highCage: null, linkSets: false, refImage: null,
+  paint: { tool: 'brush', pickMode: 'material' as PickMode, grab: null, color: '#c0392b', rough: 0.5, metal: 0, on: { color: true, emissive: false, rough: false, metal: false, normal: false, height: false, user: false, opacity: false }, size: 3, flow: 0.6, hardness: 0.5, tip: 'round' as BrushTip, tipAngle: 0, roundness: 1, scatter: 0, sizeJitter: 0, flowJitter: 0, radial: 1, radialAxis: 1, spacing: 0.125, pressureSize: true, pressureFlow: true, by: 'island' as FillBy, xray: false, shape: 'box' as const, angle: 30, decalMode: 'edit' as DecalMode, decalSel: true,  decalAsset: '', decalTint: '#ffffff', decalSize: 14, decalRotation: 0, fillBlend: 'normal' as BlendMode }, paintChannel: 'material', paintRev: 0, paintPanel: 0, paintLive: 0, lightRev: 0, layerPick: [], stackView: 'layers', paintAO: true, highRay: 0.02, highCage: null, cageMode: 'translate', paintBox: null, linkSets: false, refImage: null,
   materials: [], materialsLoading: false, materialsError: null, decals: [], decalsLoading: false, decalsError: null, paintTab: 'layers', assetTab: 'materials', texturePreset: 'generic', exportSize: saved('exportSize', 4096, 256, 16384),
   brushOpen: false, brushAnchor: null, aboutOpen: false, brushPresets: readBrushPresets(), smartMaterials: readSmartMaterials(), alphas: [],
   exportOpen: false, exportKind: savedStr('exportKind', 'textures', ['textures', 'model'] as const), exportModel: savedStr('exportModel', 'fbx', ['fbx', 'glb', 'obj'] as const),
@@ -643,6 +647,7 @@ async function runCarries() {
             const maps: MaterialPixels | null = solid ? {} : a ? await materialPixels(a).catch(() => null) : null;
             if (maps && c.ts.layers.includes(l)) bakeFill(c.ts, l, maps, c.to.pos, c.to.uvs, span);
           } else if (l.bevel) bakeBevel(c.ts, l, c.to.pos, c.to.uvs);
+          else if (l.cage) bakeCage(c.ts, l, c.to.pos, c.to.uvs);
           else if (l.decal) rebakeDecal(c.i, l);
         }
         await requestComposite(c.ts);
@@ -3322,6 +3327,7 @@ export function paintHoverAt(i: number, tri = -1) {
 /** The selection, document-wide as Photoshop's: replacing it (op set) leaves nothing selected on the parts `masks`
  *  doesn't name; adding or taking away changes only those it names. One undo step. */
 function selectDoc(masks: Map<number, Uint8Array>, op: MaskOp) {
+  if (!boxing && get().paintBox) set({ paintBox: null });
   const ids = op === 'set' ? visibleParts() : [...masks.keys()], ts = ids.map(texSet);
   painted.push(ts);
   paintRedo.length = 0;
@@ -3340,6 +3346,7 @@ export function selectAllPaint() {
 }
 /** Ctrl+D: no selection. */
 export function deselectPaint() {
+  if (get().paintBox) set({ paintBox: null });
   const ts = visibleParts().map(texSet).filter((t) => t.sel);
   if (!ts.length) return;
   painted.push(ts);
@@ -3697,7 +3704,7 @@ export function paintPress(i: number, tri: number, at: [number, number, number] 
   return true;
 }
 /** Layers made from settings (a fill, a decal, a generator, a bevel): the brush paints their mask, not their pixels. */
-const maskPainted = (l: PaintLayer | undefined) => !!(l?.fill || l?.decal || l?.gen || l?.bevel);
+const maskPainted = (l: PaintLayer | undefined) => !!(l?.fill || l?.decal || l?.gen || l?.bevel || l?.cage);
 /** The brush's radius on the model (world units), for the cursor. */
 export const brushRadius = () => { const r = get().result; return r ? brushOf(r).radius : 0; };
 /** In the texture view the brush is a share of the texture's width. */
@@ -3938,6 +3945,7 @@ function copyLayer(s: TexSet, j: number) {
     ...newLayer(0), name: `${l.name} copy`, opacity: l.opacity, blend: l.blend ? { ...l.blend } : undefined, px: Object.fromEntries(Object.entries(l.px).map(([c, a]) => [c, a!.slice()])),
     ...(l.fill ? { fill: { ...l.fill, channels: [...l.fill.channels], offset: [...l.fill.offset] as [number, number] } } : {}),
     ...(l.decal ? { decal: { ...l.decal, center: [...l.decal.center] as [number, number, number], normal: [...l.decal.normal] as [number, number, number], up: [...l.decal.up] as [number, number, number], channels: [...l.decal.channels] } } : {}),
+    ...(l.cage ? { cage: { ...l.cage } } : {}),
     ...(l.mask ? { mask: l.mask.slice() } : {}),
   });
   s.active++;
@@ -4098,7 +4106,7 @@ const targetParts = () => { const a = get().activePart; return [a, ...(get().lin
 function matesOf(l: PaintLayer): TexSet[] {
   if (!get().linkSets) return [];
   return visibleParts().filter((j) => j !== get().activePart).flatMap((j) => {
-    const t = texSet(j), k = t.layers.findIndex((x) => x !== l && x.name === l.name && !x.fill === !l.fill && !x.gen === !l.gen && !x.decal === !l.decal && !x.bevel === !l.bevel);
+    const t = texSet(j), k = t.layers.findIndex((x) => x !== l && x.name === l.name && !x.fill === !l.fill && !x.gen === !l.gen && !x.decal === !l.decal && !x.bevel === !l.bevel && !x.cage === !l.cage);
     if (k < 0) return [];
     t.active = k;
     return [t];
@@ -4716,13 +4724,8 @@ export function setGripPreset(id: string) {
 export function fitDecal(to: 'faces' | 'part') {
   const st = get(), i = st.activePart, out = st.result?.parts[i], uv = st.uvs[i], d = activeDecal()?.decal;
   if (st.busy || !out || !uv || !d?.shape) return;
-  const s = texSet(i), pos = out.positions, n = s.size, tris: number[] = [];
-  for (let t = 0; t < pos.length / 9; t++) {
-    // a face is in when the texel under its UV middle is selected
-    const x = Math.floor(((uv[t * 6] + uv[t * 6 + 2] + uv[t * 6 + 4]) / 3) * n), y = Math.floor(((uv[t * 6 + 1] + uv[t * 6 + 3] + uv[t * 6 + 5]) / 3) * n);
-    if (to === 'part' || (s.sel && s.sel[Math.min(n - 1, Math.max(0, y)) * n + Math.min(n - 1, Math.max(0, x))] >= 128)) tris.push(t);
-  }
-  if (!tris.length) { set({ error: 'Select the faces to fit to first (Select Faces, W).' }); return; }
+  const s = texSet(i), pos = out.positions, tris = selTris(i, to === 'part');
+  if (!tris.length) { set({ error: 'Select the faces to fit to first (Select Geometry, W).' }); return; }
   let sx = 0, sy = 0, sz = 0, cx = 0, cy = 0, cz = 0, area = 0;
   for (const t of tris) {
     const o = t * 9;
@@ -4742,7 +4745,7 @@ export function fitDecal(to: 'faces' | 'part') {
   const half = reach * 2.5 + d.shape.cell;
   step(s);
   const l = s.layers[s.active];
-  l.decal = { ...d, center, normal, up: carryUp(d.up, normal), width: half * 2, aspect: 1, wrap: true, shape: { ...d.shape, border: 0, corner: 0, outline: undefined } };
+  l.decal = { ...d, center, normal, up: carryUp(d.up, normal), width: half * 2, aspect: 1, wrap: true, fitted: true, shape: { ...d.shape, border: 0, corner: 0, outline: undefined } };
   if (to === 'faces') l.mask = maskTris(s, pos, uv, tris); else delete l.mask;
   rebakeDecal(i, l);
   repaintPanel();
@@ -5044,6 +5047,245 @@ export function editBevel(b: Partial<Bevel>, undoable = true) {
   clearTimeout(bevelLater);
   if (undoable) run(); else bevelLater = setTimeout(run, 150);
   repaintPanel();
+}
+/** The box round the selected texels of part i (in `axes`' frame, a hair wider than them), else round the whole part. */
+function boxAround(i: number, axes: [number, number, number][]): Pick<Cage, 'center' | 'half'> | null {
+  const st = get(), out = st.result?.parts[i], uv = st.uvs[i];
+  if (!out || !uv) return null;
+  const ts = texSet(i), sel = ts.sel, lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const take = (x: number, y: number, z: number) => axes.forEach((a, k) => { const d = x * a[0] + y * a[1] + z * a[2]; lo[k] = Math.min(lo[k], d); hi[k] = Math.max(hi[k], d); });
+  if (sel?.some((v) => v > 127)) {
+    const sf = texelSurfaceNow(ts.size, out.positions, uv);
+    for (let j = 0; j < sel.length; j++) if (sel[j] > 127 && sf.has[j]) take(sf.pos[j * 3], sf.pos[j * 3 + 1], sf.pos[j * 3 + 2]);
+  } else for (let j = 0; j < out.positions.length; j += 3) take(out.positions[j], out.positions[j + 1], out.positions[j + 2]);
+  if (!(hi[0] >= lo[0])) return null;
+  const pad = modelSize(st.result!) * 0.002, mid = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2);
+  return {
+    center: [0, 1, 2].map((j) => axes.reduce((c, a, k) => c + a[j] * mid[k], 0)) as Cage['center'],
+    half: [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2 + pad) as Cage['half'],
+  };
+}
+const CAGE_NAMES: Record<CageKind, string> = { mask: 'Box mask', ribs: 'Ribs', flutes: 'Flutes', knurl: 'Knurl' };
+/** A cage layer on each target part: a box round the selection (else the active part), axis-aligned; `mask` lays the
+ *  paint colour inside it, the reliefs (ribs, flutes, knurl) a solid relief there, sized from the box. No bake needed. */
+export function addCage(kind: CageKind) {
+  const st = get();
+  if (st.busy || !st.result) return;
+  // the Cage tool's box (on every part it holds) when there is one, else a box round the selection (or the part)
+  const targets = (st.paintBox ? selectedParts() : targetParts()).filter((i) => st.result!.parts[i] && st.uvs[i]);
+  const box = st.paintBox ?? boxAround(st.activePart, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+  if (!targets.length || !box) return;
+  // ~16 bands along the box (30 for knurl), never coarser than a pistol grip's ribs on this model
+  const knurl = kind === 'knurl', pitch = Math.min((Math.max(...box.half) * 2) / (knurl ? 30 : 16), modelSize(st.result) * (knurl ? 0.003 : 0.005));
+  const c: Cage = {
+    rot: [0, 0, 0, 1], falloff: 0, invert: false, ...box, kind, tint: st.paint.color, roughness: st.paint.rough, metallic: st.paint.metal,
+    pitch, width: knurl ? 0.7 : 0.5, depth: pitch * (knurl ? -0.2 : 0.15), profile: knurl ? 'v' : 'round',
+  };
+  const sets = targets.map(texSet);
+  step(...sets);
+  for (const [k, i] of targets.entries()) {
+    const ts = sets[k], l: PaintLayer = { ...newLayer(0), name: CAGE_NAMES[kind], cage: { ...c } };
+    if (kind !== 'mask' && !ts.channels.includes('normal')) ts.channels = keepEmissive(ts, [...FILL_CHANNELS]);
+    bakeCage(ts, l, st.result.parts[i].positions, st.uvs[i]);
+    const at = insertAt(ts);
+    ts.layers.splice(at, 0, l);
+    ts.active = at;
+    scheduleComposite(ts);
+  }
+  set((s) => ({ paintChannel: 'material', paint: s.paint.decalSel ? { ...s.paint, decalSel: false } : s.paint }));
+  repaintPanel();
+}
+let cageLater: ReturnType<typeof setTimeout> | undefined;
+/** The active cage layer's box or settings changed (the same-named one on each linked set too). A gizmo or slider drag
+ *  (`undoable` false) shares one step and bakes once it pauses. */
+export function editCage(c: Partial<Cage>, undoable = true) {
+  const st = get(), i = st.activePart;
+  if (!st.parts[i] || !st.result) return;
+  const s = texSet(i), l0 = s.layers[s.active];
+  if (!l0?.cage) return;
+  const mates = matesOf(l0).filter((t) => t.layers[t.active].cage);
+  if (undoable) step(s, ...mates); else ensureStep(s, ...mates);
+  const jobs = [s, ...mates].map((t) => {
+    const l = t.layers[t.active];
+    l.cage = { ...l.cage!, ...c };
+    if (c.kind && c.kind !== 'mask' && !t.channels.includes('normal')) t.channels = keepEmissive(t, [...FILL_CHANNELS]);
+    return [t, l] as const;
+  });
+  const run = () => {
+    const now = get();
+    for (const [t, l] of jobs) {
+      const j = now.parts.findIndex((p) => setIfAny(p.soup) === t), out = now.result?.parts[j], uv = now.uvs[j];
+      if (!out || !uv || !t.layers.includes(l)) continue;
+      bakeCage(t, l, out.positions, uv);
+      scheduleComposite(t);
+    }
+    repaint();
+  };
+  clearTimeout(cageLater);
+  if (undoable) run(); else cageLater = setTimeout(run, 120);
+  repaintPanel();
+}
+export const setCageMode = (cageMode: State['cageMode']) => set({ cageMode });
+/** The active part's cage: its active layer's, else its topmost cage layer's. */
+const activeCage = () => { const st = get(); if (!st.parts[st.activePart]) return null; const s = texSet(st.activePart); return s.layers[s.active]?.cage ?? [...s.layers].reverse().find((l) => l.cage)?.cage ?? null; };
+/** Fit the active cage round the selection (else the active part), keeping its rotation. */
+export function fitCage() {
+  const c = activeCage();
+  if (!c) return;
+  const box = boxAround(get().activePart, cageAxes(c));
+  if (box) editCage(box);
+}
+/** Select › From box: every visible part's surface inside the active cage (soft over its falloff, outside it when
+ *  inverted) becomes the selection, so the brush, bucket, fills and material applies stay inside it. */
+export function selectFromBox(mods: PaintMods = { ctrl: false, shift: false, alt: false }) {
+  const st = get(), c = (st.paint.tool === 'cage' && st.paintBox) || activeCage() || st.paintBox;
+  if (!c) { set({ notice: 'Select › From box needs a box: draw one with the Cage tool (C), or add a Box mask or a wrapped relief.' }); return; }
+  boxSelect(c, opOfMods(mods));
+}
+/** Every visible part's surface inside box `c` (soft over its falloff, outside it when inverted) as the selection. */
+function boxSelect(c: PaintBox, op: MaskOp) {
+  const cg = c as Cage, ax = cageAxes(cg), q: V3 = [0, 0, 0], masks = new Map<number, Uint8Array>();
+  for (const i of visibleParts()) {
+    const ts = texSet(i), sf = texelSurfaceNow(ts.size, get().result!.parts[i].positions, get().uvs[i]!), m = new Uint8Array(ts.size * ts.size);
+    for (let j = 0; j < m.length; j++) if (sf.has[j]) m[j] = cageCover(cg, cageLocal(cg, ax, sf.pos[j * 3], sf.pos[j * 3 + 1], sf.pos[j * 3 + 2], q)) * 255;
+    if (m.some((v) => v)) masks.set(i, m);
+  }
+  boxing = true;
+  try { selectDoc(masks, op); } finally { boxing = false; }
+}
+
+// ---- Select Geometry (W) and the Cage tool (C): whole faces, and a box drawn on the model ----
+export type PaintBox = Pick<Cage, 'center' | 'half' | 'rot' | 'falloff' | 'invert'>;
+/** The box made this selection: selectDoc keeps it (any other selection drops it). */
+let boxing = false;
+type V3 = [number, number, number];
+/** Part i's triangles whose UV middle lies on a selected texel (all: every triangle): the faces the selection holds. */
+function selTris(i: number, all = false) {
+  const s = texSet(i), uv = get().uvs[i]!, n = s.size, out: number[] = [], px = (v: number) => Math.min(n - 1, Math.max(0, Math.floor(v * n)));
+  for (let t = 0; t < uv.length / 6; t++)
+    if (all || (s.sel && s.sel[px((uv[t * 6 + 1] + uv[t * 6 + 3] + uv[t * 6 + 5]) / 3) * n + px((uv[t * 6] + uv[t * 6 + 2] + uv[t * 6 + 4]) / 3)] >= 128)) out.push(t);
+  return out;
+}
+/** `tris` made whole polygons (complete: only the polygons with every triangle in `tris`). */
+function polysOf(i: number, tris: number[], complete = false) {
+  const out = get().result!.parts[i], pid = polygonsOf(out.source, get().parts[i].poly), on = new Uint8Array(pid.length), any = new Set<number>(), miss = new Set<number>();
+  for (const t of tris) on[t] = 1;
+  pid.forEach((p, t) => { if (p >= 0) (on[t] ? any : miss).add(p); });
+  return Array.from(pid).flatMap((p, t) => ((p < 0 ? on[t] : complete ? any.has(p) && !miss.has(p) : any.has(p)) ? [t] : []));
+}
+/** `tris` whole by the options bar's Mode: their islands, the part, else their polygons. */
+function wholeBy(i: number, tris: number[]) {
+  const out = get().result!.parts[i], by = get().paint.by;
+  if (!tris.length) return tris;
+  if (by === 'part') return out.island.map((_, t) => t);
+  if (by === 'island') { const is = new Set(tris.map((t) => out.island[t])); return out.island.flatMap((x, t) => (is.has(x) ? [t] : [])); }
+  return polysOf(i, tris);
+}
+function selectTris(tris: Map<number, number[]>, op: MaskOp) {
+  const st = get(), masks = new Map<number, Uint8Array>();
+  for (const [i, t] of tris) if (t.length && st.result?.parts[i] && st.uvs[i]) masks.set(i, maskTris(texSet(i), st.result.parts[i].positions, st.uvs[i], t));
+  selectDoc(masks, op);
+}
+/** Select Geometry's box or lasso: `hits` = per part the triangles whose middle lay inside the shape (and was seen,
+ *  unless X-ray), taken whole by the Mode (Face: polygons, Island, Part). */
+export function selectGeometry(hits: Map<number, number[]>, mods: PaintMods) {
+  selectTris(new Map([...hits].map(([i, t]) => [i, wholeBy(i, t)])), opOfMods(mods));
+}
+const selectedParts = () => visibleParts().filter((i) => texSet(i).sel?.some((v) => v > 127));
+/** Ctrl+= / Ctrl+-: the selected faces a ring wider (their neighbours across every edge) or narrower (the faces on the
+ *  selection's border dropped), whole polygons. */
+export function growGeometry(by: 1 | -1) {
+  const tris = new Map<number, number[]>();
+  for (const i of selectedParts()) {
+    const nb = neighbours(get().result!.parts[i].positions), had = new Uint8Array(nb.length), t0 = selTris(i);
+    for (const t of t0) had[t] = 1;
+    if (by > 0) { const s = new Set(t0); for (const t of t0) for (const u of nb[t]) s.add(u); tris.set(i, polysOf(i, [...s])); }
+    else tris.set(i, polysOf(i, t0.filter((t) => nb[t].every((u) => had[u])), true));
+  }
+  if (tris.size) selectTris(tris, 'set');
+}
+/** Ctrl+L: everything connected to the selected faces (corners welded by position: whole shells). */
+export function selectLinkedGeometry() {
+  const tris = new Map<number, number[]>();
+  for (const i of selectedParts()) {
+    const nb = neighbours(get().result!.parts[i].positions), seen = new Uint8Array(nb.length), q = selTris(i);
+    for (const t of q) seen[t] = 1;
+    for (let k = 0; k < q.length; k++) for (const u of nb[q[k]]) if (!seen[u]) { seen[u] = 1; q.push(u); }
+    tris.set(i, q);
+  }
+  if (tris.size) selectTris(tris, 'set');
+}
+/** The box round points `pts` (flat x, y, z) in frame `axes` (a proper rotation's columns), a hair wider than them. */
+function boxRoundPts(pts: number[], axes: V3[]): PaintBox | null {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let j = 0; j < pts.length; j += 3) for (let k = 0; k < 3; k++) {
+    const a = axes[k], d = pts[j] * a[0] + pts[j + 1] * a[1] + pts[j + 2] * a[2];
+    if (d < lo[k]) lo[k] = d;
+    if (d > hi[k]) hi[k] = d;
+  }
+  if (!(hi[0] >= lo[0])) return null;
+  const pad = modelSize(get().result!) * 0.002, mid = [0, 1, 2].map((k) => (lo[k] + hi[k]) / 2);
+  const q = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(new Vector3(...axes[0]), new Vector3(...axes[1]), new Vector3(...axes[2])));
+  const was = get().paintBox;
+  return {
+    center: [0, 1, 2].map((j) => axes.reduce((c, a, k) => c + a[j] * mid[k], 0)) as V3,
+    half: [0, 1, 2].map((k) => (hi[k] - lo[k]) / 2 + pad) as V3,
+    rot: [q.x, q.y, q.z, q.w], falloff: was?.falloff ?? 0, invert: was?.invert ?? false,
+  };
+}
+const triArea = (p: ArrayLike<number>, t: number) => {
+  const o = t * 9, ax = p[o + 3] - p[o], ay = p[o + 4] - p[o + 1], az = p[o + 5] - p[o + 2], bx = p[o + 6] - p[o], by = p[o + 7] - p[o + 1], bz = p[o + 8] - p[o + 2];
+  return Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / 2;
+};
+const WORLD: V3[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const volume = (b: PaintBox) => b.half[0] * b.half[1] * b.half[2];
+/** A box hugging triangles `tris` of part i: along their principal axes (corners weighted by area) when that box is
+ *  tighter than the world-aligned one (a tilted grip), else world-aligned (a block, whose principal axes are
+ *  anybody's). */
+function boxRound(i: number, tris: number[]) {
+  const pos = get().result!.parts[i].positions, pts: number[] = [], m = [0, 0, 0], c = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  let w = 0;
+  for (const t of tris) {
+    const a = triArea(pos, t);
+    for (let k = 0; k < 9; k += 3) { for (let d = 0; d < 3; d++) { pts.push(pos[t * 9 + k + d]); m[d] += a * pos[t * 9 + k + d]; } w += a; }
+  }
+  const world = boxRoundPts(pts, WORLD);
+  if (!(w > 0) || !world) return world;
+  for (let d = 0; d < 3; d++) m[d] /= w;
+  for (const t of tris) {
+    const a = triArea(pos, t);
+    for (let k = 0; k < 9; k += 3) for (let r = 0; r < 3; r++) for (let s = 0; s < 3; s++) c[r][s] += a * (pos[t * 9 + k + r] - m[r]) * (pos[t * 9 + k + s] - m[s]);
+  }
+  const { vec } = eigenSym(c), a0 = vec[0], a1 = vec[1], a2: V3 = [a0[1] * a1[2] - a0[2] * a1[1], a0[2] * a1[0] - a0[0] * a1[2], a0[0] * a1[1] - a0[1] * a1[0]];
+  const own = boxRoundPts(pts, [a0, a1, a2]);
+  return own && volume(own) < volume(world) * 0.95 ? own : world;
+}
+function setBox(b: PaintBox | null, op: MaskOp) {
+  if (!b) return;
+  set({ paintBox: b });
+  boxSelect(b, op);
+}
+/** Cage tool click on triangle `tri` of part i: a box round its face, surface, island or part (the Mode). */
+export function cageAt(i: number, tri: number, mods: PaintMods) {
+  if (!get().result?.parts[i] || !get().uvs[i] || get().busy) return;
+  if (get().activePart !== i) pickPaintPart(i);
+  setBox(boxRound(i, trisBy(i, tri)), opOfMods(mods));
+}
+/** Cage tool drag: a box in the camera's frame (`axes`: right, up, back) round the surface the shape covers on screen
+ *  (`keep`: inside it and seen, or through the model with X-ray). */
+export function cageFromView(keep: (x: number, y: number, z: number) => boolean, axes: V3[], mods: PaintMods) {
+  const st = get(), pts: number[] = [];
+  if (!st.result || st.busy) return;
+  for (const i of visibleParts()) {
+    const ts = texSet(i), sf = texelSurfaceNow(ts.size, st.result.parts[i].positions, st.uvs[i]!);
+    for (let j = 0; j < sf.has.length; j++) if (sf.has[j] && keep(sf.pos[j * 3], sf.pos[j * 3 + 1], sf.pos[j * 3 + 2])) pts.push(sf.pos[j * 3], sf.pos[j * 3 + 1], sf.pos[j * 3 + 2]);
+  }
+  if (pts.length) setBox(boxRoundPts(pts, axes), opOfMods(mods));
+}
+/** The Cage tool's box moved, turned or scaled, or its falloff / invert changed: the selection follows it. */
+export function editPaintBox(b: Partial<PaintBox>) {
+  const c = get().paintBox;
+  if (c) setBox({ ...c, ...b }, 'set');
 }
 let bakingGen = false;
 /** The active generator layer's settings changed: made again (`undoable` false: inside a slider drag's step). A project
