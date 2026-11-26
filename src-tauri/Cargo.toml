@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 barista = { path = "../engine" }
 tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
 
 # The solver is all tight float loops: unoptimised it's ~20x slower, even in `tauri dev`.
 [profile.dev.package.barista]

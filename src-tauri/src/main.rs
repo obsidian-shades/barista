@@ -119,11 +119,33 @@ fn from_disk(dir: &std::path::Path, path: &str, res: &mut tauri::http::Response<
     *res.body_mut() = bytes.into();
 }
 
+/// A `.barista` among a launch's arguments (Explorer passes the double-clicked file after the exe), made absolute.
+fn project_arg(args: Vec<String>, cwd: &str) -> Option<String> {
+    let p = args.into_iter().skip(1).find(|a| a.to_lowercase().ends_with(".barista"))?;
+    Some(std::path::Path::new(cwd).join(p).display().to_string())
+}
+
+/// The project this run was launched with, handed to the editor once it has loaded (App.tsx opens it).
+static LAUNCH: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[tauri::command]
+fn launch_path() -> Option<String> {
+    LAUNCH.lock().ok()?.take()
+}
+
 fn main() {
     // the engine's texture export reads the same `/…` URLs from $BARISTA_PUBLIC (engine/src/texture/mod.rs `public_dir`)
     let dir = library();
     std::env::set_var("BARISTA_PUBLIC", &dir);
+    let cwd = std::env::current_dir().map(|d| d.display().to_string()).unwrap_or_default();
+    *LAUNCH.lock().unwrap() = project_arg(std::env::args().collect(), &cwd);
     tauri::Builder::default()
+        // a second launch (another double-clicked project) opens its file in this window instead of a second app
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            use tauri::{Emitter, Manager};
+            if let Some(w) = app.get_webview_window("main") { let _ = w.unminimize(); let _ = w.set_focus(); }
+            if let Some(p) = project_arg(args, &cwd) { let _ = app.emit("open-project", p); }
+        }))
         .setup(move |app| {
             let config = app.config().app.windows[0].clone();
             tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
@@ -131,7 +153,7 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape])
+        .invoke_handler(tauri::generate_handler![launch_path, unwrap, reseam, pack, relax, edge_loop, stage, project_format, project_save, project_open, texture_export, texture_status, shapes, shape])
         .run(tauri::generate_context!())
         .expect("couldn't start Barista");
 }

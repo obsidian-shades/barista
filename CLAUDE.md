@@ -12,6 +12,10 @@ UI follows espresso-level-designer (`../espresso-level-designer`): Photoshop/Spe
   the main checkout, or set it). `src-tauri/src/main.rs` `from_disk` answers the webview's `/assets/materials/pack/…` and
   `/assets/geometry/decalmachine/…` from there (same URLs as the browser, so `materials.ts` / `decals.ts` and saved projects are
   unchanged) and sets `$BARISTA_PUBLIC` for the in-process engine's export (`public_dir`).
+  The installer associates `.barista` with the app (`bundle.fileAssociations`; the thumbs DLL's ShellEx key sits beside it):
+  a double-clicked project is the launch argument, which App.tsx asks for (`launch_path`) and opens through `openDropped`
+  (so an unsaved document asks first); a second launch hands its file to the running window (tauri-plugin-single-instance,
+  event `open-project`) and exits.
 - `npx tsc --noEmit -p .` for the frontend. UI changes: verify in the browser at :5173. The user runs both servers in their own Terminal
   tabs ("engine", "editor"): restart the engine tab after engine changes rather than starting preview servers of your own.
 

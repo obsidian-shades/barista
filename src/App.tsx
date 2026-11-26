@@ -14,7 +14,8 @@ import { AskDialog } from './shell/AskDialog';
 import { BrushMenu } from './shell/BrushMenu';
 import { AboutDialog } from './shell/AboutDialog';
 import { ExportDialog } from './shell/ExportDialog';
-import { isTauri } from '@tauri-apps/api/core';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { PolyOptionsBar, PolyToolStrip, runTool } from './shell/PolyTools';
@@ -282,6 +283,13 @@ export default function App() {
   useEffect(() => {
     if (!isTauri()) return;
     const off = getCurrentWebview().onDragDropEvent((e) => { if (e.payload.type === 'drop') openDropped(e.payload.paths); });
+    return () => void off.then((f) => f());
+  }, []);
+  // A double-clicked .barista: the one this run was launched with, then any a second launch forwards (src-tauri main.rs).
+  useEffect(() => {
+    if (!isTauri()) return;
+    void invoke<string | null>('launch_path').then((p) => p && openDropped([p]));
+    const off = listen<string>('open-project', (e) => openDropped([e.payload]));
     return () => void off.then((f) => f());
   }, []);
   const workspace = useApp((s) => s.workspace), dockW = useApp((s) => s.dockWidth), split = useApp((s) => s.viewSplit), work = useRef<HTMLDivElement>(null);
